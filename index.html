@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark">
+<!-- Network policy: scripts on this page may connect only to its own origin and to the three hosts the hand tracker
+     is downloaded from. This is also what stops the tracker library posting usage statistics to Google (see the README).
+     A new host the page should talk to has to be added here. -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://cdn.jsdelivr.net https://unpkg.com https://storage.googleapis.com">
 <title>Sigil</title>
 <!--
 SIGIL: hand-gesture spellcasting in one file. No build step, no image or sound assets.
@@ -12,22 +16,26 @@ Run it     Open this file in Chrome or Edge, or serve the folder (python -m http
            http://localhost:8000. Phones need https, so use any static host.
 Network    The effects and the demo need no network. Camera mode downloads the MediaPipe hand
            tracker (about 8 MB) from a CDN on first use. Put hand_landmarker.task next to this
-           file to skip the model download.
-Tune it    Every threshold and look constant lives in CFG. In the console, sigil.CFG is live.
-Keys       D tracking overlay, C color theme, F fullscreen. In the demo: 1 palm, 2 point, 3 pinch,
-           4 fist, 0 auto, T second hand.
+           file to skip the model download. Nothing else is contacted: the policy line in the
+           head limits connections to those downloads, which also stops the tracker library's
+           usage reports to Google (see the README).
+Tune it    Every threshold and look constant lives in CFG. In the console, sigil.CFG is live and
+           sigil.casts lists what has been cast.
+Keys       B spellbook, D tracking overlay, C color theme, F fullscreen. In the demo: 1 palm, 2 point,
+           3 pinch, 4 fist, 5 horns, 6 cup, 0 auto, T second hand; Q, E or the wheel turn the hand.
 Options    ?theme=0..3 starting color, ?scene=0..2 first portal destination, ?delegate=CPU if GPU
-           tracking misbehaves, ?ldr forces 8-bit render targets, ?bg=bright previews the demo in a
+           tracking misbehaves, ?ldr forces 8-bit render targets, ?nohist runs without the stored
+           camera frames the time spell winds back through, ?bg=bright previews the demo in a
            bright room, ?test stops the loop so sigil.run(n) can step frames by hand.
 
 Script layout
   1 CFG        tunables
   2 Math       filters, springs, vector helpers
   3 Shaders    GLSL sources
-  4 Renderer   HDR targets, passes, draw lists, sparks, ribbons
+  4 Renderer   HDR targets, passes, draw lists, sparks, ribbons, the magic clock, frame history
   5 Hands      tracker loading, association, filtering, features, poses, circle recogniser
   6 Demo       synthetic hands and choreography, used when there is no camera
-  7 Spells     shield, portal, tether, mirror
+  7 Spells     shield, great seal, charge and bolts, rift, portal, tether, whip, mirror, orb, time
   8 App        loop, UI, quality scaling
 -->
 <style>
@@ -54,12 +62,26 @@ button[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
 .tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .tools button{font-size:12.5px;padding:6px 12px}
 #sg-dock{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:30px 14px max(14px,env(safe-area-inset-bottom));pointer-events:none;background:linear-gradient(rgba(6,5,8,0),rgba(6,5,8,.6))}
-#sg-spells,#sg-demoBar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;align-items:center}
+#sg-demoBar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;align-items:center}
 #sg-demoBar{pointer-events:auto;font-size:12px;color:var(--mute)}
 #sg-demoBar button{font-size:12px;padding:5px 11px}
 .chip{font-size:12.5px;color:var(--mute);background:var(--panel);border:1px solid var(--hair);border-radius:999px;padding:6px 12px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);transition:border-color .25s,color .25s,box-shadow .25s}
 .chip b{color:var(--ink);font-weight:600;margin-right:6px}
-.chip.on{border-color:var(--amber);color:#ffe2b8;box-shadow:0 0 18px rgba(255,150,40,.35)}
+#sg-hints{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;align-items:center;min-height:32px}
+#sg-cast{position:fixed;left:0;right:0;bottom:calc(104px + env(safe-area-inset-bottom));text-align:center;font:600 21px/1 var(--serif);letter-spacing:.32em;text-indent:.32em;text-transform:uppercase;color:#ffe6c0;text-shadow:0 0 18px rgba(255,160,60,.75),0 1px 10px rgba(0,0,0,.85);pointer-events:none;opacity:0}
+#sg-cast.show{animation:sg-cast 1.9s ease-out both}
+@keyframes sg-cast{0%{opacity:0;letter-spacing:.6em;transform:translateY(6px)}14%{opacity:1;letter-spacing:.32em;transform:none}70%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){@keyframes sg-cast{0%,70%{opacity:1}100%{opacity:0}}}
+#sg-book{position:fixed;right:14px;top:64px;width:min(430px,calc(100vw - 28px));max-height:calc(100vh - 78px);overflow:auto;padding:16px 20px 12px;background:var(--panel);border:1px solid var(--hair);border-radius:16px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 24px 60px rgba(0,0,0,.5);font-size:13px;line-height:1.38}
+#sg-book h2{margin:0;font:600 18px/1.3 var(--serif);letter-spacing:.2em;text-transform:uppercase;color:#ffd9a3}
+#sg-book h3{margin:11px 0 5px;font:600 11px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+#sg-book dl,#sg-book ul{margin:0}
+#sg-book dt{font-weight:600}
+#sg-book dd{margin:1px 0 6px;color:#cdbfa9}
+#sg-book dd b{color:#ffcf8f;font-weight:600}
+#sg-book ul{padding-left:18px;color:#cdbfa9}
+#sg-book li{margin-bottom:3px}
+#sg-bBookX{position:absolute;right:10px;top:10px;padding:1px 9px;font-size:16px;line-height:1.4}
 #sg-card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));padding:30px 30px 22px;background:var(--panel);border:1px solid var(--hair);border-radius:18px;text-align:center;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 30px 80px rgba(0,0,0,.55);transition:opacity .5s,transform .5s}
 #sg-card.gone{opacity:0;transform:translate(-50%,-46%);pointer-events:none}
 #sg-card h1{margin:0 0 10px;font:600 40px/1 var(--serif);letter-spacing:.3em;text-indent:.3em;text-transform:uppercase;color:#ffd9a3}
@@ -68,10 +90,11 @@ button[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}
 .fine{margin:16px 0 0;font-size:12px;color:var(--mute)}
 .msg{min-height:1.4em;margin:10px 0 0;font-size:13px;color:#ffcf8f}
 [hidden]{display:none!important}
-body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card{display:none}
+body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card,body.bare #sg-cast,body.bare #sg-book{display:none}
 @media (max-width:640px){
   .tools button{padding:6px 10px} .chip{font-size:11.5px;padding:5px 10px}
   #sg-card{padding:24px 20px 18px} #sg-card h1{font-size:32px} #sg-bDbg,#sg-bFull{display:none}
+  #sg-cast{font-size:17px;bottom:calc(132px + env(safe-area-inset-bottom))} #sg-book{top:104px;max-height:calc(100vh - 260px)}
 }
 </style>
 </head>
@@ -84,6 +107,7 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card{display:none}
   <div class="brand"><span class="mark">Sigil</span><span id="sg-status" class="status">Demo</span></div>
   <nav class="tools">
     <button id="sg-bCam" type="button">Use camera</button>
+    <button id="sg-bBook" type="button" aria-pressed="false" title="Every gesture and combo (B)">Spellbook</button>
     <button id="sg-bTheme" type="button" title="Change the color of the magic (C)">Amber</button>
     <button id="sg-bRec" type="button" title="Record a 10 second clip">Record</button>
     <button id="sg-bDbg" type="button" aria-pressed="false" title="Show what the tracker sees (D)">Tracking</button>
@@ -93,12 +117,12 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card{display:none}
 
 <section id="sg-card" role="dialog" aria-labelledby="sg-cardTitle">
   <h1 id="sg-cardTitle">Sigil</h1>
-  <p class="lede">Cast with your hands. Shields, portals and sparks follow your gestures through the webcam.</p>
+  <p class="lede">Cast with your hands. Shields, portals, bolts and time itself follow your gestures through the webcam.</p>
   <div class="row">
     <button id="sg-bStart" class="primary" type="button">Use my camera</button>
     <button id="sg-bDemo" type="button">Watch the demo</button>
   </div>
-  <p class="fine">Video is processed in this tab and never leaves your device.</p>
+  <p class="fine">Video is processed in this tab and is not uploaded.</p>
   <p id="sg-cardMsg" class="msg" role="status"></p>
 </section>
 
@@ -110,16 +134,40 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card{display:none}
     <button type="button" data-pose="POINT" aria-pressed="false">Point</button>
     <button type="button" data-pose="PINCH" aria-pressed="false">Pinch</button>
     <button type="button" data-pose="FIST" aria-pressed="false">Fist</button>
+    <button type="button" data-pose="HORNS" aria-pressed="false" title="Index and little finger up. Scroll to turn the hand.">Horns</button>
+    <button type="button" data-pose="CUP" aria-pressed="false" title="Open hand, palm turned inward">Cup</button>
     <button type="button" id="sg-bTwo" aria-pressed="false">Two hands</button>
   </div>
-  <div id="sg-spells">
-    <span class="chip" data-spell="shield"><b>Open palm</b>Shield</span>
-    <span class="chip" data-spell="portal"><b>Point and circle</b>Portal</span>
-    <span class="chip" data-spell="tether"><b>Pinch both hands</b>Tether</span>
-    <span class="chip" data-spell="mirror"><b>Fists together, pull apart</b>Mirror</span>
-    <span class="chip" data-spell="dispel"><b>Fist</b>Dispel</span>
-  </div>
+  <div id="sg-hints" aria-label="What you can cast from here"></div>
 </footer>
+<div id="sg-cast" role="status"></div>
+
+<aside id="sg-book" aria-label="Spellbook" hidden>
+  <button id="sg-bBookX" type="button" aria-label="Close the spellbook">&times;</button>
+  <h2>Spellbook</h2>
+  <h3>One hand</h3>
+  <dl>
+    <dt>Open palm</dt><dd><b>Shield.</b> Push toward the camera for a pulse. A fist shatters it.</dd>
+    <dt>Point, circle twice</dt><dd><b>Portal.</b> A fist held over it closes it.</dd>
+    <dt>Point, one fast straight stroke</dt><dd><b>Rift.</b> Cuts the picture open. Across a portal, it cuts the portal shut.</dd>
+    <dt>Hold a fist, then open the hand</dt><dd><b>Blast.</b> Open it mid-throw and it flies off as a <b>Bolt</b>.</dd>
+    <dt>Index and little finger up</dt><dd><b>Time Stop.</b> Turn that hand like a dial to wind time back. Relax it and time runs on.</dd>
+  </dl>
+  <h3>Two hands</h3>
+  <dl>
+    <dt>Two shields, brought together</dt><dd><b>Great Seal.</b> Pull apart to grow it, turn your hands like a wheel, push for a shockwave.</dd>
+    <dt>Pinch with both hands</dt><dd><b>Tether.</b> Let one hand go and it becomes a <b>Whip</b>. Flick to crack it.</dd>
+    <dt>Palms facing each other</dt><dd><b>Orb.</b> Clap for a <b>Nova</b>, or sweep both hands one way to throw it.</dd>
+    <dt>Fists together, then pull apart</dt><dd><b>Mirror.</b> The room folds into shards.</dd>
+  </dl>
+  <h3>Combos</h3>
+  <ul>
+    <li>Bolts bounce off shields and the Great Seal.</li>
+    <li>An open portal swallows a bolt.</li>
+    <li>Shatter a shield, stop time, wind back: the shield pulls itself together.</li>
+    <li>Stop time, throw a bolt, let time go: the bolt hangs in the air until then.</li>
+  </ul>
+</aside>
 
 <script>
 (() => {
@@ -147,11 +195,27 @@ const CFG = {
   circle: { stepPw: .14, windowS: 6, idleS: .6, maxTurn: 1.9, maxRmse: .27, minRPw: .6, maxRPw: 7, igniteTurns: .7, openTurns: 2.0 },
   // shield: how face-on the palm must be (0..1), hold time, fastest hand that can still arm it (palm widths/s),
   // ignition time, radius in palm widths, how long it survives lost tracking, push sensitivity
-  shield: { flat: .45, armS: .16, stillPw: 5, igniteS: .65, radiusPw: 1.75, graceS: .4, pushRate: 1.25, pushHoldS: .07 },
+  // (edge, edgeS: a palm turned this far edge-on for this long lets the shield go)
+  shield: { flat: .45, armS: .16, stillPw: 5, igniteS: .65, radiusPw: 1.75, graceS: .4, pushRate: 1.0, pushHoldS: .07, edge: .28, edgeS: .35 },
   // portal: radius limits (palm widths, fraction of screen height), open and close times, fist hold that closes it
   portal: { minRPw: 1.5, maxRFrac: .42, openS: .8, closeS: .45, grabS: .25 },
   tether: { graceS: .25 },
   mirror: { armPw: 3, startPw: 2.2, fullPw: 6.5 },       // fists must start within armPw of each other, then pull apart
+  // great seal: how close two shields must come to fuse (palm widths) and for how long, growth with hand separation, size limits
+  seal:   { fusePw: 2.7, fuseS: .12, growK: .52, minK: 1.5, maxRFrac: .33, graceS: .6 },
+  // charge: fist hold before it starts, time to full, least charge worth releasing, how long an opening hand has to release it, hand speed (palm widths/s)
+  // above which the release is a thrown bolt, and how long that hand then waits before it can raise a shield
+  charge: { minS: .35, fullS: 1.1, minC: .2, relS: .45, throwPw: 3.2, coolS: .8 },
+  bolt:   { speedMin: .9, speedMax: 1.9, lifeS: 2.8, bounces: 4 },          // speeds in screen heights per second
+  whip:   { nodes: 26, lenPw: 5.2, crackPw: 24, flickPw: 5, coolS: .45, graceS: .3 },   // rope length, and the tip and hand speeds that make a crack, in palm widths
+  // orb: how squarely the palms must face each other (0..1) to start and to keep it, hand separation limits, hold time,
+  // time to full, separation that counts as a clap, shared hand speed that throws it
+  orb:    { face: .6, faceExit: .35, minPw: 1.5, maxPw: 6, armS: .22, chargeS: 1.2, clapPw: 1.45, throwPw: 6.5, graceS: .3 },
+  // time: hold before it stops, how far back it can run, stored camera frames (per second, size), dial dead zone and full turn (rad)
+  time:   { armS: .18, maxS: 4, rate: 9, w: 512, h: 288, deadRad: .14, fullRad: 1.0, graceS: .3 },
+  // rift: stroke length (palm widths) inside the time window, straightness (chord / path), most the direction may swing (rad),
+  // pause between cuts, then how the cut opens, holds and heals, and how wide it gapes
+  slash:  { minPw: 4.4, winS: .3, straight: .955, maxTurn: .5, coolS: 1.2, openS: .1, holdS: .8, healS: 1, gapPw: .55 },
   fx: {
     maxScale: 1.5, maxPixels: 2.6e6,          // render resolution caps
     exposure: 1.1, bloom: .14, spill: .5,     // glow tone curve, bloom mix, how much glow relights the camera image
@@ -175,6 +239,7 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const wrapPi = a => { a = (a + Math.PI) % TAU; if (a < 0) a += TAU; return a - Math.PI; };
 const easeOutBack = x => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const hash1 = (i, k) => { const s = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };   // repeatable noise, 0..1
 const v3 = {
   sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
   mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
@@ -240,16 +305,18 @@ void main(){ vec2 c=vec2(float(gl_VertexID&1), float(gl_VertexID>>1))*2.-1.; vP=
 /* ── Sigil shield: one tilted quad per layer, drawn as signed-distance line art ── */
 const VS_SIGIL = HEAD + `
 uniform vec2 uHalf, uCenter; uniform vec3 uRight, uUp, uNormal; uniform float uRadius, uDepth, uFocal;
-out vec2 vP;
+out vec2 vP; out float vZ;
 void main(){
   vec2 c=(vec2(float(gl_VertexID&1), float(gl_VertexID>>1))*2.-1.)*1.3; vP=c;
   vec3 p=(uRight*c.x+uUp*c.y)*uRadius+uNormal*(uDepth*uRadius);
+  vZ=p.z/uRadius;
   float w=(uFocal-p.z)/uFocal;                       // weak perspective: the near edge of a tilted disc is larger
   gl_Position=vec4((uCenter*w+p.xy)/uHalf,0.,w);
 }`;
 const FS_SIGIL = HEAD + NOISE + `
-in vec2 vP; out vec4 o;
-uniform float uTime, uRot, uRv, uDir, uDissolve, uGain, uPulse, uSeed;
+in vec2 vP; in float vZ; out vec4 o;
+uniform float uTime, uRot, uRv, uDir, uDissolve, uGain, uPulse, uSeed, uAux, uBack;
+uniform vec2 uBand;                                        // radii between which this layer has anything to draw
 uniform int uLayer;
 uniform vec3 uHot, uMid, uDeep;
 float sdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.,1.); return length(pa-ba*h); }
@@ -262,7 +329,7 @@ float dArcs(vec2 p, float n, float r, float hs){ vec2 q=foldN(p,n); q.y=abs(q.y)
 // star polygon {n/k}: the n chords joining every k-th vertex of a regular n-gon
 float dStar(vec2 p, float n, float k, float r){
   float an=TAU/n, h=r*cos(PI*k/n), hl=r*sin(PI*k/n), base=floor(atan(p.y,p.x)/an+.5), d=1e9;
-  for(int j=-2;j<=2;j++){ vec2 q=rotv(p,-(base+float(j))*an); d=min(d, length(vec2(q.x-h, q.y-clamp(q.y,-hl,hl)))); }
+  for(int j=-3;j<=3;j++){ vec2 q=rotv(p,-(base+float(j))*an); d=min(d, length(vec2(q.x-h, q.y-clamp(q.y,-hl,hl)))); }
   return d; }
 // a band of invented glyphs: each cell hashes to a few strokes on a 3x3 lattice
 float dGlyphs(vec2 p, float n, float r1, float r2, float seed){
@@ -278,7 +345,7 @@ float dGlyphs(vec2 p, float n, float r1, float r2, float seed){
 void main(){
   float l0=length(vP), aa=max(max(length(dFdx(vP)),length(dFdy(vP))),1e-5);
   float win=1.-smoothstep(1.14,1.3,l0);
-  if(win<=0.){ o=vec4(0.); return; }
+  if(win<=0.||l0<uBand.x||l0>uBand.y){ o=vec4(0.); return; }
   vec2 p=rotv(vP,-uRot);
   float l=length(p), ang=atan(p.y,p.x), d=1e9, dg=1e9, mem=0.;
   if(uLayer==0){
@@ -297,8 +364,30 @@ void main(){
     d=min(d,dStar(p,6.,2.,.385));
     d=min(d,dOrbs(p,6.,.1925,.1925));
     d=min(d,dRing(p,.055));
-  } else {
+  } else if(uLayer==3){
     d=min(dArcs(p,4.,1.085,.52), dArcs(rotv(p,.7854),4.,1.15,.17));
+  } else if(uLayer==4){                                    // crown: a zig-zag band between two rings
+    vec2 q=foldN(p,28.); q.y=abs(q.y);
+    d=sdSeg(q,vec2(.875,0.),vec2(cos(PI/28.),sin(PI/28.)));
+    d=min(d,min(dRing(p,1.035),dRing(p,.845)));
+  } else if(uLayer==5){                                    // twelve-point web
+    d=min(dStar(p,12.,5.,.775),dRing(p,.775));
+    d=min(d,dOrbs(p,12.,.775,.034));
+    d=min(d,dRing(p,.548));
+  } else if(uLayer==6){                                    // dial: tick ring, twelve marks, and an arc that fills from the top as uAux grows
+    d=min(dRing(p,1.),dRing(p,.9));
+    d=min(d,dTicks(p,60.,.915,.945));
+    d=min(d,dTicks(p,12.,.9,1.));
+    dg=dGlyphs(p,12.,.73,.88,uSeed+5.);
+    d=min(d,dTicks(p,24.,.63,.65));
+    if(uAux>.002){
+      float tn=fract((ang-PI*.5)/TAU), ae=PI*.5+uAux*TAU; vec2 e2=.64*vec2(cos(ae),sin(ae));
+      d=min(d, tn<uAux ? abs(l-.64) : min(length(p-vec2(0.,.64)),length(p-e2)));
+      d=min(d,abs(length(p-e2)-.034));
+    }
+  } else {                                                 // band: a bracelet
+    d=min(dRing(p,1.),dRing(p,.84));
+    dg=dGlyphs(p,32.,.86,.98,uSeed+7.);
   }
   // distance to light: a thin hot core that never drops below a pixel, and a two-scale halo
   float w=.0046, we=max(w,.7*aa), cl=(1.-smoothstep(we-aa,we+aa,d))*(w/we);
@@ -325,6 +414,7 @@ void main(){
           +mix(uDeep,uMid,.4)*mem*1.2;
   col*=rvm*alive*(.88+.12*vnoise(vec2(uTime*17.,uSeed*9.)));
   col+=uHot*pu*.04*step(l0,1.02)*alive;
+  col*=mix(1.,mix(.28,1.,smoothstep(-.3,.3,vZ)),uBack);     // a ring round an arm: its far side is dimmer
   o=vec4(col*uGain*win,1.);
 }`;
 
@@ -459,10 +549,11 @@ void main(){ float a=abs(vUv.y);
 // Sparks keep no state on the CPU after spawning: position is a closed-form function of age.
 const VS_SPARK = HEAD + `
 layout(location=0) in vec2 aCorner; layout(location=1) in vec4 aPV; layout(location=2) in vec4 aTL; layout(location=3) in vec4 aDG;
-uniform float uTime, uPx; uniform vec2 uHalf;
+uniform float uTime, uLive, uPx; uniform vec2 uHalf;
 out vec2 vQ; out float vL, vT, vPal, vI;
 void main(){
-  float age=uTime-aTL.x, life=aTL.y;
+  float lv=step(7.5,aDG.z), pal=aDG.z-8.*lv;           // palette + 8 marks a spark that ignores the time spell and runs on the real clock
+  float age=mix(uTime,uLive,lv)-aTL.x, life=aTL.y;
   if(age<0.||age>=life){ gl_Position=vec4(2.,2.,2.,1.); return; }
   float k=max(aDG.x,1e-3), e=exp(-k*age), s=aTL.w*6.2831853, t=age/life;
   vec2 pos=aPV.xy+aPV.zw*(1.-e)/k+vec2(0.,-.5*aDG.y*age*age);
@@ -473,7 +564,7 @@ void main(){
   float hl=.5*sp*aDG.w, L=hl/w; const float PAD=3.;
   vec2 q=vec2(aCorner.x*(L+PAD),aCorner.y*PAD);
   vec2 p=pos-dir*hl+(dir*q.x+vec2(-dir.y,dir.x)*q.y)*w;
-  vQ=q; vL=L; vT=t; vPal=aDG.z;
+  vQ=q; vL=L; vT=t; vPal=pal;
   vI=(.8+.2*sin(age*47.+s*13.))*(w0*w0/(w*w))/sqrt(1.+L);
   gl_Position=vec4(p/uHalf,0.,1.);
 }`;
@@ -490,7 +581,28 @@ void main(){
   o=vec4(c*(exp(-d*d*3.)+exp(-d*1.6)*.12)*mix(.25,1.,along*along)*fade*vI*uGain,1.);
 }`;
 
+// Orb: a ball of plasma. Filaments crawl over the near hemisphere; a corona and a few rays leak outside it.
+const FS_ORB = HEAD + NOISE + `
+in vec2 vP; out vec4 o;
+uniform float uTime, uGain, uSeed, uCharge; uniform vec3 uHot, uMid, uDeep;
+void main(){
+  float l=length(vP)*1.75, a=atan(vP.y,vP.x);              // the surface is at l=1; the rest of the quad is corona
+  float fade=1.-smoothstep(.8,1.,length(vP));
+  float inn=1.-smoothstep(.94,1.02,l), z=sqrt(max(1.-l*l,0.));
+  vec2 sp=vP*1.75/(1.+z);                                  // unwrap the visible hemisphere
+  float n=fbm(rotv(sp,uTime*.7)*2.2+uSeed), n2=fbm(rotv(sp,-uTime*1.1)*4.5+n*2.4+uSeed);
+  float fil=pow(clamp(1.-abs(n2-.5)*2.6,0.,1.),5.);        // bright where the noise crosses its midline
+  float rim=pow(clamp(l,0.,1.),4.)*inn, core=exp(-l*l*5.5);
+  float out1=max(l-1.,0.);
+  float cor=(1.-inn)*exp(-out1*4.2)*(.35+.9*fbm(vec2(a*3.+uSeed,l*2.2-uTime*2.6)));
+  float rays=(1.-inn)*pow(abs(sin(a*4.+uTime*1.3+n*3.)),24.)*exp(-out1*2.6)*.5;
+  vec3 col=uDeep*inn*.35+uMid*(fil*(1.2+uCharge)*inn+rim*1.3+cor*1.1+rays)+uHot*(core*(1.4+2.*uCharge)+fil*core*2.5+rim*.4);
+  o=vec4(col*uGain*fade,1.); }`;
+
 /* ── Bloom chain and final composite ── */
+const FS_COPY = HEAD + `
+in vec2 vUv; out vec4 o; uniform sampler2D tSrc;
+void main(){ o=texture(tSrc,vUv); }`;
 const FS_DOWN = HEAD + `
 in vec2 vUv; out vec4 o; uniform sampler2D tSrc; uniform vec2 uTexel;
 #define T(x,y) texture(tSrc,vUv+vec2(x,y)*uTexel).rgb
@@ -502,21 +614,45 @@ const FS_UP = HEAD + `
 in vec2 vUv; out vec4 o; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uWeight;
 #define T(x,y) texture(tSrc,vUv+vec2(x,y)*uTexel).rgb
 void main(){ o=vec4(((T(-1.,1.)+T(1.,1.)+T(-1.,-1.)+T(1.,-1.))+2.*(T(0.,1.)+T(-1.,0.)+T(1.,0.)+T(0.,-1.))+4.*T(0.,0.))/16.*uWeight,1.); }`;
-const FS_COMP = HEAD + NOISE + `
+const FS_COMP = HEAD + 'precision mediump sampler2DArray;\n' + NOISE + `
 in vec2 vUv; out vec4 o;
 uniform sampler2D tFeed, tFx, tBloom, tGlow, tDist, tPortal;
-uniform vec2 uFeedScale;
+uniform sampler2DArray tHist;                              // the last few seconds of camera frames, for running time backwards
+uniform vec2 uFeedScale, uShake;
 uniform float uTime, uAsp, uExposure, uBloom, uSpill, uDim, uMagic, uGrain, uHaze, uPortalOn, uDec;
 uniform vec4 uMir;                                         // amount, centre x, centre y, angle
+uniform vec4 uTm;                                          // time: how much of the past shows, newer frame, older frame, blend
+uniform vec4 uTw;                                          // time: swirl angle, colour split, grade
+uniform vec4 uBub[2];                                      // time: live bubbles round the caster's hands (centre, radius, strength)
+uniform vec4 uCut, uCutK;                                  // rift: centre, angle, half length; half gap, glow, seed. Lengths in screen heights
+uniform vec3 uCutCol;
 vec3 lin(vec3 c){ return c*(c*(c*.305306011+.682171111)+.012522878); }     // sRGB to linear
-vec3 feed(vec2 uv){ return lin(textureLod(tFeed,vec2(.5-(uv.x-.5)*uFeedScale.x,.5-(uv.y-.5)*uFeedScale.y),0.).rgb); }   // cover-fit and mirror, as the landmarks are
+float bub(vec2 uv){ vec2 p=(uv-.5)*vec2(uAsp,1.); float m=0.;
+  for(int i=0;i<2;i++){ vec4 b=uBub[i]; m=max(m,(1.-smoothstep(b.z*.62,b.z+1e-5,length(p-b.xy)))*b.w); }
+  return m; }
+vec3 feed(vec2 uv){                                        // cover-fit and mirror, as the landmarks are
+  vec2 f=vec2(.5-(uv.x-.5)*uFeedScale.x,.5-(uv.y-.5)*uFeedScale.y);
+  vec3 c=textureLod(tFeed,f,0.).rgb;
+  if(uTm.x>.001){ vec3 h=mix(texture(tHist,vec3(f,uTm.y)).rgb,texture(tHist,vec3(f,uTm.z)).rgb,uTm.w); c=mix(c,h,uTm.x*(1.-bub(uv))); }
+  return lin(c); }
 void main(){
-  vec2 uv=vUv, av=vec2(uAsp,1.);
+  vec2 av=vec2(uAsp,1.), uv=vUv+uShake;
   vec3 glow=texture(tGlow,uv).rgb*uDec; float gl=dot(glow,vec3(.3,.5,.2));
   vec4 D=texture(tDist,uv);
   vec2 dis=(D.rg-D.ba)/16./av;
   dis+=(vec2(vnoise(uv*av*38.+vec2(0.,-uTime*1.4)),vnoise(uv*av*38.+vec2(31.7,11.-uTime*1.4)))-.5)*min(gl,1.5)*uHaze/av;   // heat shimmer
-  vec2 fuv=uv+dis; vec3 base; float facet=0.;
+  vec2 fuv=uv+dis, rp=vec2(0.); vec3 base; float facet=0., rift=0., redge=0., live=0.;
+  if(uTw.z>.001){                                          // time held: the picture winds round the caster as it runs back
+    live=bub(uv); vec2 q=(fuv-.5)*av-uBub[0].xy;
+    fuv=.5+(uBub[0].xy+rotv(q,uTw.x*exp(-length(q)*1.3)*(1.-live)))/av; }
+  if(uCutK.x>1e-5){                                        // rift: the picture parts along a line
+    vec2 p=(fuv-.5)*av-uCut.xy, dr=vec2(cos(uCut.z),sin(uCut.z)), nr=vec2(-dr.y,dr.x);
+    float s=dot(p,dr), d=dot(p,nr), ad=abs(d), e=clamp(abs(s)/uCut.w,0.,1.);
+    float g=uCutK.x*(1.-e*e)*(.8+.4*vnoise(vec2(s*26.,uCutK.z)));
+    if(g>1e-5){
+      rift=1.-smoothstep(g-.0012,g+.0012,ad); redge=exp(-abs(ad-g)*260.)*(1.-e*e); rp=p;
+      fuv-=sign(d)*nr*g*exp(-max(ad-g,0.)/(3.*g))/av; }       // both sides are pushed back from the gap
+  }
   if(uMir.x>.002){
     // mirror: fold the image into wedges, then break each wedge into refracting shards
     vec2 c=uMir.yz, p=(fuv-c)*av; float r=length(p), reach=uMir.x*1.7;
@@ -533,20 +669,28 @@ void main(){
     // each shard is a pane of glass: its own exposure, a bevel at the edge, a sheen that slides across
     float sheen=pow(max(0.,sin(dot(nc,vec2(4.,7.))+uTime*.9+h1*20.)),14.);
     base=base*(1.+(h1-.5)*.8*act)+vec3(.30,.50,.80)*((1.-smoothstep(0.,.22,ed))*.045+sheen*.07)*act;
-  } else base=feed(fuv);
+  } else if(uTw.y>.0004){ vec2 ca=(fuv-.5)*uTw.y*(1.-live); base=vec3(feed(fuv+ca).r,feed(fuv).g,feed(fuv-ca).b); }   // colours part while time runs
+  else base=feed(fuv);
   // Grade: while magic is up, expose the camera image down toward a fixed level and cool it. The level comes
   // from the frame's own average (its smallest mip), so a bright room is dimmed a lot and a dark one not at all.
   const vec3 LW=vec3(.2126,.7152,.0722);
   float avg=dot(lin(textureLod(tFeed,vec2(.5),20.).rgb),LW), lum=dot(base,LW);
   base=mix(base,vec3(lum),.18*uMagic)*mix(vec3(1.),vec3(.86,.95,1.10),uMagic);
   base=pow(base,vec3(1.+.25*uMagic))*mix(1.,clamp(uDim/max(avg,.02),.25,1.),uMagic);
+  if(uTw.z>.001){ float lt=dot(base,LW); base=mix(base,vec3(lt)*vec3(.60,1.12,.82)*1.08,.62*uTw.z*(1.-live)); }   // stopped time is drained and green
   lum=dot(base,LW);
   base*=1.-.4*smoothstep(0.,1.,gl)*smoothstep(.04,.4,lum);   // next to a light source, lit surroundings read darker
   base*=1.+uSpill*glow/(.4+2.5*lum);                         // the glow relights what is dark; a lit wall barely changes
   if(uPortalOn>.5){ vec4 P=texture(tPortal,fuv); base=base*(1.-P.a)+P.rgb*uDec; }   // the portal is magic: it does not shatter with the room
+  if(rift>0.){                                             // behind the rift: dark, with drifting colour and stars
+    vec2 w=rp*7.; float n=fbm(w+vec2(uTime*.05,uCutK.z)), n2=fbm(w*2.1+vec2(-uTime*.04,3.)+n*2.);
+    vec3 vc=vec3(.003,.002,.010)+uCutCol*.12*n2*n2+vec3(.22,.05,.5)*n*n*n*.6;
+    vec2 g2=rp*80., gi2=floor(g2);
+    vc+=vec3(.8,.9,1.)*(1.-smoothstep(0.,.14,length(fract(g2)-.5-(hash22(gi2)-.5)*.7)))*step(.78,hash21(gi2+2.3))*.8;
+    base=mix(base,vc,rift); }
   vec2 rd=(uv-.5)*.004;
   vec3 bl=vec3(texture(tBloom,uv+rd).r,texture(tBloom,uv).g,texture(tBloom,uv-rd).b);
-  vec3 direct=texture(tFx,uv).rgb*uDec, fx=direct+uBloom*bl*uDec+vec3(.55,.8,1.)*facet*1.2;
+  vec3 direct=texture(tFx,uv).rgb*uDec, fx=direct+uBloom*bl*uDec+vec3(.55,.8,1.)*facet*1.2+uCutCol*redge*uCutK.y;
   // direct light also hides what is behind it, so effects hold up over a bright wall; haze only adds
   float occ=1.-exp(-dot(direct+.25*uBloom*bl*uDec,vec3(.3,.5,.2))*1.4);
   vec3 col=base*(1.-.7*occ)+(1.-exp(-uExposure*fx));
@@ -604,18 +748,28 @@ try {
     sigil: program(VS_SIGIL, FS_SIGIL), rim: program(VS_QUAD, FS_RIM), portal: program(VS_FULL, FS_PORTAL),
     flare: program(VS_QUAD, FS_FLARE), dist: program(VS_QUAD, FS_DIST), ribbon: program(VS_RIBBON, FS_RIBBON),
     spark: program(VS_SPARK, FS_SPARK), down: program(VS_FULL, FS_DOWN), up: program(VS_FULL, FS_UP), comp: program(VS_FULL, FS_COMP),
+    orb: program(VS_QUAD, FS_ORB), copy: program(VS_FULL, FS_COPY),
   };
 } catch (e) { fatal('The graphics driver rejected a shader, so the effects cannot run here. ' + e.message.slice(0, 160)); throw e; }
 
-const T = { now: 0, manual: 0 };             // now: time of the frame being drawn. manual: the clock when stepped by hand
-const R = { W: 0, H: 0, s: 1, bw: 0, bh: 0, q: 1, fx: null, dist: null, pt: null, mips: [], magic: 0, mirror: [0, .5, .5, 0] };
+// now: real time of the frame being drawn. manual: the clock when stepped by hand. fx: the magic's own clock, which
+// sparks, shock rings and sigil motion run on. It advances at `flow` (1 normally); the time spell stops it and winds it back.
+const T = { now: 0, manual: 0, fx: 0, base: 0, flow: 1 };
+const fxNow = live => live ? T.now : T.fx;
+const R = { W: 0, H: 0, s: 1, bw: 0, bh: 0, q: 1, fx: null, dist: null, pt: null, mips: [], magic: 0, mirror: [0, .5, .5, 0], shake: 0,
+  tm: [0, 0, 0, 0], tw: [0, 0, 0, 0], bub: new Float32Array(8), cut: [0, 0, 0, 1], cutK: [0, 0, 0, 0], cutCol: [1, 1, 1] };
 const PALS = new Float32Array(36); THEMES.forEach((th, i) => PALS.set(th.c, i * 9));
-// Sigil layers. The shader draws the art; these numbers are what the app needs to place sparks on it.
+// Sigil layers. The shader draws the art; these numbers are what the app needs to place sparks on it and to skip
+// the empty part of each quad. 0..3 make up a shield; the rest are used by the bigger spells.
 const LAYERS = [
-  { r: 1.0,   dir:  1, spin:  .10, depth: 0,    ph: 1.57 },
-  { r: .775,  dir: -1, spin: -.22, depth: .09,  ph: .4 },
-  { r: .515,  dir:  1, spin:  .36, depth: .18,  ph: 2.2 },
-  { r: 1.085, dir: -1, spin: -.55, depth: -.05, ph: .9 },
+  { r: 1.0,   dir:  1, spin:  .10, depth: 0,    ph: 1.57, band: [0, 1.3] },      // 0 rim: rings, ticks, glyph band, membrane
+  { r: .775,  dir: -1, spin: -.22, depth: .09,  ph: .4,   band: [.34, 1.0] },    // 1 eight-point star
+  { r: .515,  dir:  1, spin:  .36, depth: .18,  ph: 2.2,  band: [0, .72] },      // 2 inner seal
+  { r: 1.085, dir: -1, spin: -.55, depth: -.05, ph: .9,   band: [.88, 1.3] },    // 3 orbiting arcs
+  { r: .94,   band: [.64, 1.3] },                                                // 4 crown
+  { r: .775,  band: [0, 1.0] },                                                  // 5 twelve-point web
+  { r: 1.0,   band: [.44, 1.2] },                                                // 6 dial
+  { r: 1.0,   band: [.64, 1.2] },                                                // 7 band
 ];
 
 function resize() {
@@ -644,12 +798,14 @@ function uploadFeed(src, w, h) {      // the mip chain is rebuilt per frame: its
 }
 
 /* Sparks: a ring buffer of spawn records, drawn as one instanced call. */
-const P = { max: CFG.fx.maxSparks, d: null, head: 0, lo: 1e9, hi: -1, q: 1, buf: null };
+const P = { max: CFG.fx.maxSparks, d: null, head: 0, lo: 1e9, hi: -1, q: 1, buf: null, live: false };
 P.d = new Float32Array(P.max * 12);
+// Sparks are stamped with the magic clock, so stopping it hangs them in the air and winding it back makes them retrace
+// their paths. Anything made while time is stopped (or with P.live set) runs on the real clock instead.
 function spark(x, y, vx, vy, life, size, drag, grav, pal, streak, age = 0) {
-  const d = P.d, i = P.head * 12; if (Math.random() < .08) size *= 1.9;
-  d[i] = x; d[i + 1] = y; d[i + 2] = vx; d[i + 3] = vy; d[i + 4] = T.now - age; d[i + 5] = life; d[i + 6] = size; d[i + 7] = Math.random();
-  d[i + 8] = drag; d[i + 9] = grav; d[i + 10] = pal; d[i + 11] = streak;
+  const d = P.d, i = P.head * 12, lv = P.live || T.flow < .5; if (Math.random() < .08) size *= 1.9;
+  d[i] = x; d[i + 1] = y; d[i + 2] = vx; d[i + 3] = vy; d[i + 4] = fxNow(lv) - age; d[i + 5] = life; d[i + 6] = size; d[i + 7] = Math.random();
+  d[i + 8] = drag; d[i + 9] = grav; d[i + 10] = lv ? pal + 8 : pal; d[i + 11] = streak;
   if (P.head < P.lo) P.lo = P.head; if (P.head > P.hi) P.hi = P.head;
   if (++P.head === P.max) P.head = 0;
 }
@@ -658,7 +814,7 @@ const emitCount = (o, rate, dt) => { o.acc = (o.acc || 0) + rate * P.q * dt; con
 
 /* Draw lists, refilled every frame by the spells. */
 const RPAD = 5;
-const DL = { sigils: [], sprites: [], dists: [], portal: null, ribs: [], ribN: 0, ribV: new Float32Array(7 * 12000), ribBuf: null };
+const DL = { sigils: [], sprites: [], dists: [], orbs: [], portal: null, ribs: [], ribN: 0, ribV: new Float32Array(7 * 12000), ribBuf: null };
 function sprite(x, y, size, kind, c, gain, param = 0, rot = 0) { DL.sprites.push({ x, y, size, kind, r: c[0] * gain, g: c[1] * gain, b: c[2] * gain, param, rot }); }
 function distort(x, y, size, kind, amp, param = 0) { DL.dists.push({ x, y, s: size, kind, amp, param }); }
 // A glowing polyline. pts is flat [x0,y0,x1,y1,...]; widths are core half-widths in pixels.
@@ -677,11 +833,12 @@ function ribbon(pts, n, wFn, iFn, pal) {
 }
 // Expanding shock rings: a visible ring of light plus a ripple in the camera image.
 const waves = [];
-function wave(x, y, r1, dur, amp, pal, light = 1) { waves.push({ x, y, r1, dur, amp, pal, light, t0: T.now }); }
+function wave(x, y, r1, dur, amp, pal, light = 1) { const lv = P.live || T.flow < .5; waves.push({ x, y, r1, dur, amp, pal, light, lv, t0: fxNow(lv) }); if (waves.length > 48) waves.shift(); }
 function stepWaves() {
   for (let i = waves.length - 1; i >= 0; i--) {
-    const w = waves[i], u = (T.now - w.t0) / w.dur;
+    const w = waves[i], u = (fxNow(w.lv) - w.t0) / w.dur;
     if (u >= 1) { waves.splice(i, 1); continue; }
+    if (u < 0) continue;                                   // time has been wound back to before it began
     const size = w.r1 * 1.15, r = (1 - Math.pow(1 - u, 3)) / 1.15, k = 1 - u;
     distort(w.x, w.y, size, 0, w.amp * k, r);
     if (w.light > 0) sprite(w.x, w.y, size, 2, THEMES[w.pal].c.slice(3, 6), 1.1 * k * k * w.light, r);
@@ -700,31 +857,65 @@ gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 28,
 gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 28, 8);
 gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 28, 16);
 gl.bindVertexArray(null);
-{ const u = use(PR.comp); ['tFeed', 'tFx', 'tBloom', 'tGlow', 'tDist', 'tPortal'].forEach((n, i) => gl.uniform1i(u[n], i)); }
+{ const u = use(PR.comp); ['tFeed', 'tFx', 'tBloom', 'tGlow', 'tDist', 'tPortal', 'tHist'].forEach((n, i) => gl.uniform1i(u[n], i)); }
+
+/* Frame history: the last few seconds of camera frames in a small texture array, so the time spell has a past to show.
+   If the device cannot hold it, a one-pixel stand-in keeps the shader valid and stopping time just holds the last image. */
+const hist = { tex: gl.createTexture(), fbo: null, n: Math.max(2, Math.round(CFG.time.maxS * CFG.time.rate)) + 1, w: CFG.time.w, h: CFG.time.h, head: 0, count: 0, tLast: -9, ok: false };
+gl.activeTexture(gl.TEXTURE6); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hist.tex);
+if (!Q.has('nohist')) {
+  while (gl.getError() !== gl.NO_ERROR) { /* start from a clean error state */ }
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, hist.w, hist.h, hist.n);
+  hist.fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, hist.fbo); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, hist.tex, 0, 0);
+  hist.ok = gl.getError() === gl.NO_ERROR && gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (!hist.ok) { gl.deleteTexture(hist.tex); hist.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, hist.tex); }
+}
+if (!hist.ok) gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 1, 1, 1);
+for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT], [gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v);
+gl.activeTexture(gl.TEXTURE0);
+function histRecord(t, force) {         // copy the current camera frame into the next slot, a few times a second
+  if (!hist.ok || (!force && t - hist.tLast < 1 / CFG.time.rate)) return;
+  hist.tLast = t; hist.head = (hist.head + 1) % hist.n; hist.count = Math.min(hist.count + 1, hist.n);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, hist.fbo); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, hist.tex, 0, hist.head);
+  gl.viewport(0, 0, hist.w, hist.h); gl.disable(gl.BLEND); gl.bindVertexArray(vaoNone);
+  const u = use(PR.copy); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, feed.tex); gl.uniform1i(u.tSrc, 0); tri();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
 
 function setTheme(u, pal) { const c = THEMES[pal].c; gl.uniform3f(u.uHot, c[0], c[1], c[2]); gl.uniform3f(u.uMid, c[3], c[4], c[5]); gl.uniform3f(u.uDeep, c[6], c[7], c[8]); }
 function bindTarget(t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null); gl.viewport(0, 0, t ? t.w : R.bw, t ? t.h : R.bh); }
 const quad = () => gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4), tri = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-function render(t) {
+function resetDraw() { DL.sigils.length = DL.sprites.length = DL.dists.length = DL.orbs.length = DL.ribs.length = 0; DL.ribN = 0; DL.portal = null; }
+// t is the real time of the frame, tf the magic clock. Sigils, portal fire and sparks animate on tf.
+function render(t, tf) {
   const W = R.W, H = R.H, hx = W / 2, hy = H / 2; let u;
+  gl.disable(gl.SCISSOR_TEST);
   /* 1. Light layer: everything that emits. Additive, in linear HDR, on black. */
   bindTarget(R.fx); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(vaoNone);
   if (DL.sigils.length) {
-    u = use(PR.sigil); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uTime, t); gl.uniform1f(u.uFocal, CFG.fx.focal * H);
+    u = use(PR.sigil); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uTime, tf); gl.uniform1f(u.uFocal, CFG.fx.focal * H);
     for (const s of DL.sigils) {
       setTheme(u, s.pal); gl.uniform2f(u.uCenter, s.x, s.y); gl.uniform3fv(u.uRight, s.right); gl.uniform3fv(u.uUp, s.up); gl.uniform3fv(u.uNormal, s.normal);
-      gl.uniform1f(u.uRadius, s.rad); gl.uniform1f(u.uDissolve, s.dissolve); gl.uniform1f(u.uPulse, s.pulse); gl.uniform1f(u.uSeed, s.seed); gl.uniform1f(u.uGain, s.gain * ENC);
-      for (let l = 0; l < 4; l++) {
-        gl.uniform1i(u.uLayer, l); gl.uniform1f(u.uDepth, LAYERS[l].depth); gl.uniform1f(u.uRot, s.rot[l]); gl.uniform1f(u.uRv, s.rv[l]); gl.uniform1f(u.uDir, LAYERS[l].dir); quad();
+      gl.uniform1f(u.uDissolve, s.dissolve); gl.uniform1f(u.uPulse, s.pulse); gl.uniform1f(u.uSeed, s.seed); gl.uniform1f(u.uGain, s.gain * ENC);
+      gl.uniform1f(u.uAux, s.aux || 0); gl.uniform1f(u.uBack, s.back || 0);
+      for (const L of s.lay) {                              // [layer, depth, rotation, reveal, direction, scale]
+        const B = LAYERS[L[0]].band;
+        gl.uniform1i(u.uLayer, L[0]); gl.uniform1f(u.uRadius, s.rad * L[5]); gl.uniform1f(u.uDepth, L[1] / L[5]); gl.uniform1f(u.uRot, L[2]); gl.uniform1f(u.uRv, L[3]); gl.uniform1f(u.uDir, L[4]);
+        gl.uniform2f(u.uBand, B[0], B[1]); quad();
       }
     }
+  }
+  if (DL.orbs.length) {
+    u = use(PR.orb); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uRot, 0); gl.uniform1f(u.uTime, t);
+    for (const b of DL.orbs) { setTheme(u, b.pal); gl.uniform2f(u.uCenter, b.x, b.y); gl.uniform2f(u.uSize, b.size, b.size); gl.uniform1f(u.uGain, b.gain * ENC); gl.uniform1f(u.uSeed, b.seed); gl.uniform1f(u.uCharge, b.charge); quad(); }
   }
   const pt = DL.portal;
   if (pt) {
     u = use(PR.rim); setTheme(u, pt.pal); gl.uniform2f(u.uHalf, hx, hy); gl.uniform2f(u.uCenter, pt.x, pt.y); gl.uniform2f(u.uSize, pt.rad * 1.9, pt.rad * 1.9); gl.uniform1f(u.uRot, 0);
-    gl.uniform1f(u.uPad, 1.9); gl.uniform1f(u.uTime, t); gl.uniform1f(u.uArc, pt.arc); gl.uniform1f(u.uHead, pt.head); gl.uniform1f(u.uDir, pt.dir); gl.uniform1f(u.uGain, pt.gain * ENC); gl.uniform1f(u.uSeed, pt.seed); quad();
+    gl.uniform1f(u.uPad, 1.9); gl.uniform1f(u.uTime, tf); gl.uniform1f(u.uArc, pt.arc); gl.uniform1f(u.uHead, pt.head); gl.uniform1f(u.uDir, pt.dir); gl.uniform1f(u.uGain, pt.gain * ENC); gl.uniform1f(u.uSeed, pt.seed); quad();
   }
   if (DL.sprites.length) {
     u = use(PR.flare); gl.uniform2f(u.uHalf, hx, hy);
@@ -737,7 +928,7 @@ function render(t) {
   }
   gl.bindVertexArray(vaoSpark);
   if (P.hi >= P.lo) { gl.bindBuffer(gl.ARRAY_BUFFER, P.buf); gl.bufferSubData(gl.ARRAY_BUFFER, P.lo * 48, P.d, P.lo * 12, (P.hi - P.lo + 1) * 12); P.lo = 1e9; P.hi = -1; }
-  u = use(PR.spark); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uTime, t); gl.uniform1f(u.uPx, R.s); gl.uniform1f(u.uGain, 5.5 * ENC); gl.uniform3fv(u.uPal, PALS);
+  u = use(PR.spark); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uTime, tf); gl.uniform1f(u.uLive, t); gl.uniform1f(u.uPx, R.s); gl.uniform1f(u.uGain, 5.5 * ENC); gl.uniform3fv(u.uPal, PALS);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, P.max);
   gl.bindVertexArray(vaoNone);
 
@@ -759,7 +950,7 @@ function render(t) {
     if (x1 > x0 && y1 > y0) {
       gl.enable(gl.SCISSOR_TEST); gl.scissor(x0, y0, x1 - x0, y1 - y0);
       u = use(PR.portal); setTheme(u, pt.pal); gl.uniform2f(u.uBuf, B.w, B.h); gl.uniform2f(u.uRes, W, H); gl.uniform2f(u.uCenter, pt.x, pt.y);
-      gl.uniform1f(u.uRad, pt.rad); gl.uniform1f(u.uTime, t); gl.uniform1f(u.uAlpha, pt.alpha); gl.uniform1f(u.uSeed, pt.seed); gl.uniform1f(u.uEnc, ENC); gl.uniform1i(u.uScene, pt.scene); tri();
+      gl.uniform1f(u.uRad, pt.rad); gl.uniform1f(u.uTime, tf); gl.uniform1f(u.uAlpha, pt.alpha); gl.uniform1f(u.uSeed, pt.seed); gl.uniform1f(u.uEnc, ENC); gl.uniform1i(u.uScene, pt.scene); tri();
       gl.disable(gl.SCISSOR_TEST);
     }
   }
@@ -780,13 +971,16 @@ function render(t) {
   gl.uniform2f(u.uFeedScale, W / (feed.w * k), H / (feed.h * k)); gl.uniform1f(u.uTime, t); gl.uniform1f(u.uAsp, W / H);
   gl.uniform1f(u.uExposure, F.exposure); gl.uniform1f(u.uBloom, F.bloom); gl.uniform1f(u.uSpill, F.spill); gl.uniform1f(u.uDim, F.dim);
   gl.uniform1f(u.uMagic, R.magic); gl.uniform1f(u.uGrain, F.grain); gl.uniform1f(u.uHaze, F.haze); gl.uniform1f(u.uPortalOn, portalOn ? 1 : 0); gl.uniform1f(u.uDec, 1 / ENC);
-  gl.uniform4fv(u.uMir, R.mirror); tri();
+  gl.uniform4fv(u.uMir, R.mirror); gl.uniform4fv(u.uTm, R.tm); gl.uniform4fv(u.uTw, R.tw); gl.uniform4fv(u.uBub, R.bub);
+  gl.uniform4fv(u.uCut, R.cut); gl.uniform4fv(u.uCutK, R.cutK); gl.uniform3fv(u.uCutCol, R.cutCol);
+  const sh = R.shake * .006; gl.uniform2f(u.uShake, Math.sin(t * 91) * sh * H / W, Math.cos(t * 77) * sh);
+  tri();
   gl.activeTexture(gl.TEXTURE0);
-  DL.sigils.length = DL.sprites.length = DL.dists.length = DL.ribs.length = 0; DL.ribN = 0; DL.portal = null;
+  resetDraw();
 }
 
 /* ═════════════════════════ 5. Hands ═════════════════════════ */
-const App = { mode: 'demo', theme: clamp((Q.get('theme') | 0), 0, THEMES.length - 1), busy: false, debug: false, started: false };
+const App = { mode: 'demo', theme: clamp((Q.get('theme') | 0), 0, THEMES.length - 1), busy: false, debug: false, started: false, book: false };
 const video = $('cam');
 const clock = () => TEST ? T.manual : performance.now() / 1000;
 const PALM = [0, 5, 9, 13, 17];
@@ -836,13 +1030,15 @@ function makeHand(id) {
     J: Array.from({ length: 21 }, () => [0, 0]), Wd: Array.from({ length: 21 }, () => [0, 0, 0]),
     c: [0, 0], pc: [0, 0], rawC: [0, 0], vel: [0, 0], speed: 0, lnS: 0, pw: 100, approach: 0,
     right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], flat: 1,
-    curl: [0, 0, 0, 0, 0], fst: ['M', 'M', 'M', 'M'], pinch: 9, pinched: false,
-    pose: 'NONE', poseT: 0, cand: 'NONE', candT: 0, pointing: false, pointT: -9,
-    tip: [0, 0], ptip: [0, 0], pin: [0, 0], ppin: [0, 0], circ: new CircleRec(), trail: [], lastTip: null, em: {},
+    curl: [0, 0, 0, 0, 0], mean4: 0, fst: ['M', 'M', 'M', 'M'], pinch: 9, pinched: false,
+    pose: 'NONE', poseT: 0, cand: 'NONE', candT: 0, pointing: false, pointT: -9, curveT: -9,
+    roll: 0, rollA: 0,             // how far the hand has turned in the image plane (rad, unwrapped), and the last raw angle
+    claim: '',                        // the spell that owns this hand for the current frame, if any
+    tip: [0, 0], ptip: [0, 0], pin: [0, 0], ppin: [0, 0], circ: new CircleRec(), swipe: [], trail: [], lastTip: null, em: {},
   };
 }
 const hands = [makeHand(0), makeHand(1)];
-function resetHands() { for (const h of hands) { h.active = h.visible = h.here = h.fresh = false; h.pose = h.cand = 'NONE'; h.pointing = false; h.circ.reset(); h.trail.length = 0; h.lastTip = null; } }
+function resetHands() { for (const h of hands) { h.active = h.visible = h.here = h.fresh = false; h.pose = h.cand = 'NONE'; h.pointing = false; h.claim = ''; h.circ.reset(); h.swipe.length = h.trail.length = 0; h.lastTip = null; } }
 
 // Finger states with hysteresis, then a pose from the pattern. Thumb only matters for the pinch.
 function classify(h) {
@@ -859,8 +1055,12 @@ function classify(h) {
   if (nC === 4 || (nC === 3 && nE === 0 && mean4 > .7)) return 'FIST';
   if (h.pinched && rest < .7) return 'PINCH';
   if (nE === 4 || (nE === 3 && nC === 0 && mean4 < .36)) return 'OPEN';
-  if (i === 'E' && m !== 'E' && r !== 'E' && p !== 'E' && rest > .55) return 'POINT';
-  if (i === 'E' && m === 'E' && r !== 'E' && p !== 'E' && (c[3] + c[4]) / 2 > .55) return 'TWO';
+  // The pointing poses also need contrast: the raised fingers clearly straighter than the folded ones. A relaxed hand
+  // (each finger a little more curled than the last) would otherwise be held in one of them by the hysteresis above.
+  const gap = q => h.pose === q ? .26 : .34;
+  if (i === 'E' && p === 'E' && m !== 'E' && r !== 'E' && (c[2] + c[3]) / 2 > .55 && (c[2] + c[3] - c[1] - c[4]) / 2 > gap('HORNS')) return 'HORNS';      // index and little finger up
+  if (i === 'E' && m !== 'E' && r !== 'E' && p !== 'E' && rest > .55 && rest - c[1] > gap('POINT')) return 'POINT';
+  if (i === 'E' && m === 'E' && r !== 'E' && p !== 'E' && (c[3] + c[4]) / 2 > .55 && (c[3] + c[4] - c[1] - c[2]) / 2 > gap('TWO')) return 'TWO';
   return 'NONE';
 }
 
@@ -913,6 +1113,16 @@ function updateHand(h, d, t) {
   h.pointing = h.pose === 'POINT' || h.pose === 'TWO';
   if (h.pointing) h.pointT = t;
   if (t - h.pointT < .25) h.circ.add(h.tip[0], h.tip[1], t, h.pw); else if (t - h.pointT > .5) h.circ.reset();
+  let bend = 0; for (let q = h.circ.pts, j = q.length - 1; j >= 0 && t - q[j].t < .5; j--) bend += Math.abs(q[j].dth);
+  if (bend > .9) h.curveT = t;                           // the fingertip has just been going round, not straight
+  // the fingertip's last fraction of a second, resampled by distance, for the fast straight stroke that opens a rift
+  const sw = h.swipe, sn = sw.length;
+  if (t - h.pointT >= .25) sw.length = 0;
+  else if (!sn || hyp(h.tip[0] - sw[sn - 3], h.tip[1] - sw[sn - 2]) > .12 * h.pw) sw.push(h.tip[0], h.tip[1], t);
+  while (sw.length && t - sw[2] > CFG.slash.winS) sw.splice(0, 3);
+  h.mean4 = (h.curl[1] + h.curl[2] + h.curl[3] + h.curl[4]) / 4;
+  const ra = Math.atan2(J[9][1] - J[0][1], J[9][0] - J[0][0]);
+  h.roll += wrapPi(ra - (re ? h.roll : h.rollA)); h.rollA = ra;        // unwrapped, and continuous across a dropped frame
   h.visible = true; h.fresh = true; h.lost = 0; h.tSeen = h.tSample = t; h.label = d.label;
 }
 
@@ -928,7 +1138,10 @@ function ingest(dets, t) {
   // Anything out of reach is a different hand and takes a free slot (or the slot unseen for longest).
   const cands = [];
   for (const h of hands) if (h.active) for (const d of dets) {
-    const D = hyp(h.rawC[0] - d.c[0], h.rawC[1] - d.c[1]) + (d.label && h.label && d.label !== h.label ? .8 * h.pw : 0);
+    // distance from where the hand was, or from where its speed says it should be by now, whichever is nearer: a fast
+    // throw or slash covers more than a palm width a frame and must not be taken for a second hand
+    const lead = Math.min(t - h.tSeen, .12), px = h.rawC[0] + h.vel[0] * lead, py = h.rawC[1] + h.vel[1] * lead;
+    const D = Math.min(hyp(h.rawC[0] - d.c[0], h.rawC[1] - d.c[1]), hyp(px - d.c[0], py - d.c[1])) + (d.label && h.label && d.label !== h.label ? .8 * h.pw : 0);
     if (D < h.pw * (1.6 + 8 * Math.min(CFG.slots.timeoutS, t - h.tSeen))) cands.push([D, h, d]);
   }
   cands.sort((x, y) => x[0] - y[0]);
@@ -938,7 +1151,7 @@ function ingest(dets, t) {
     const h = hands.find(h => !h.active) || hands.filter(h => !h.matched && t - h.tSeen > CFG.slots.hereS).sort((x, y) => x.tSeen - y.tSeen)[0];
     if (!h) continue;
     Object.assign(h, { active: true, fresh: false, matched: true, pose: 'NONE', cand: 'NONE', poseT: t, pointing: false, pointT: -9, lastTip: null });
-    h.circ.reset(); h.trail.length = 0; d.used = true; pairs.push([h, d]);
+    h.circ.reset(); h.swipe.length = h.trail.length = 0; d.used = true; pairs.push([h, d]);
   }
   for (const [h, d] of pairs) updateHand(h, d, t);
   for (const h of hands) {
@@ -1056,39 +1269,64 @@ const GEO = {
   splay: [.10, 0, -.10, -.25], flex: [1.45, 1.85, 1.25],
   thumbOpen: [.86, .50, .10], thumbFold: [[.50, .78, .38], [-.45, .55, .70], [-.86, .10, .50]], thumbLen: [.040, .032, .027],
 };
-const POSES = { OPEN: [0, 0, 0, 0, 0], REST: [.3, .38, .44, .5, .52], FIST: [1, 1, 1, 1, 1], POINT: [.9, .02, .96, 1, 1], PINCH: [.5, .46, .2, .16, .12] };
-const DEMO_LEN = 34;
-// time, palm x and y from the centre, palm width, yaw, pitch, roll, pose. Lengths are in stage units:
-// one unit is the screen height, or less on a narrow screen so the whole act stays in frame.
-const K = (t, x, y, pw, yaw, pit, rol, pose, circ) => ({ t, x, y, pw, yaw, pit, rol, pose, circ });
+const POSES = { OPEN: [0, 0, 0, 0, 0], REST: [.3, .38, .44, .5, .52], FIST: [1, 1, 1, 1, 1], POINT: [.9, .02, .96, 1, 1], PINCH: [.5, .46, .2, .16, .12], HORNS: [.8, .02, .96, 1, .04] };
+const DEMO_LEN = 57.5;
+// time, palm x and y from the centre, pose, then anything that is not the default: palm width, yaw, pitch, roll.
+// Lengths are in stage units: one unit is the screen height, or less on a narrow screen so the whole act stays in frame.
+const K = (t, x, y, pose, o = {}) => ({ t, x, y, pw: o.pw || .105, yaw: o.yaw || 0, pit: o.pit || 0, rol: o.rol || 0, pose, circ: o.circ });
 const KEYS = [[
-  K(0, 1.0, -1.3, .105, 0, 0, 0, 'REST'), K(1.2, .36, -.06, .105, 0, 0, 0, 'REST'), K(1.45, .36, -.05, .105, 0, 0, 0, 'OPEN'),
-  K(3.2, .32, .04, .105, .15, 0, .05, 'OPEN'), K(4.4, .14, .08, .105, -.75, .25, -.10, 'OPEN'), K(5.6, .46, -.02, .105, .70, -.20, .12, 'OPEN'),
-  K(6.5, .34, 0, .105, 0, 0, 0, 'OPEN'), K(6.74, .34, 0, .150, 0, 0, 0, 'OPEN'), K(7.5, .34, 0, .108, 0, 0, 0, 'OPEN'),
-  K(8.2, .34, 0, .108, 0, 0, 0, 'FIST'), K(8.8, .20, -.10, .100, 0, 0, 0, 'POINT'),
-  K(9.5, null, null, .100, 0, 0, 0, 'POINT', { cx: -.25, cy: -.13, r: .215, a0: -.4, turns: 2.75 }),     // the fingertip traces circles until the next key
-  K(13.4, null, null, .100, 0, 0, 0, 'POINT'), K(14.2, .44, -.08, .105, 0, 0, 0, 'REST'), K(14.7, .44, -.08, .105, 0, 0, 0, 'OPEN'),
-  K(16.6, .40, .02, .105, -.45, .1, 0, 'OPEN'), K(18.0, .42, -.04, .105, .25, 0, .1, 'OPEN'), K(18.6, .40, -.06, .105, 0, 0, 0, 'FIST'),
-  K(19.3, .10, -.16, .105, 0, 0, .15, 'PINCH'), K(19.9, .10, -.16, .105, 0, 0, .15, 'PINCH'), K(21.4, .52, -.02, .105, 0, 0, .25, 'PINCH'),
-  K(22.4, .46, -.20, .105, 0, 0, .1, 'PINCH'), K(22.9, .46, -.20, .105, 0, 0, 0, 'REST'),
-  K(23.6, .10, -.02, .105, 0, 0, 0, 'FIST'), K(24.2, .10, -.02, .105, 0, 0, 0, 'FIST'), K(26.2, .50, .14, .105, 0, 0, 0, 'FIST'), K(27.6, .50, .14, .105, 0, 0, 0, 'FIST'),
-  K(28.0, .48, .10, .105, 0, 0, 0, 'REST'), K(29.2, -.30, -.04, .105, 0, 0, 0, 'REST'), K(29.5, -.30, -.04, .105, 0, 0, 0, 'FIST'), K(30.6, -.30, -.04, .105, 0, 0, 0, 'FIST'),
-  K(31.0, -.20, -.10, .105, 0, 0, 0, 'REST'), K(32.6, 1.0, -1.3, .105, 0, 0, 0, 'REST'), K(DEMO_LEN, 1.0, -1.3, .105, 0, 0, 0, 'REST'),
+  // shield: ignite, tilt, push
+  K(0, 1.0, -1.3, 'REST'), K(1.2, .36, -.06, 'REST'), K(1.45, .36, -.05, 'OPEN'),
+  K(3.2, .32, .04, 'OPEN', { yaw: .15, rol: .05 }), K(4.4, .14, .08, 'OPEN', { yaw: -.75, pit: .25, rol: -.10 }), K(5.6, .46, -.02, 'OPEN', { yaw: .70, pit: -.20, rol: .12 }),
+  K(6.5, .34, 0, 'OPEN'), K(6.74, .34, 0, 'OPEN', { pw: .150 }), K(7.5, .34, 0, 'OPEN', { pw: .108 }),
+  // fist: the shield shatters. Kept closed it charges; opened, it blasts
+  K(8.2, .34, 0, 'FIST', { pw: .108 }), K(9.75, .34, 0, 'OPEN', { pw: .108 }), K(10.5, .20, -.10, 'POINT', { pw: .100 }),
+  // portal: the fingertip traces circles until the next key
+  K(11.2, null, null, 'POINT', { pw: .100, circ: { cx: -.25, cy: -.13, r: .215, a0: -.4, turns: 2.75 } }), K(15.1, null, null, 'REST', { pw: .100 }),
+  // charge, and throw a bolt into the portal
+  K(15.8, .44, .02, 'FIST'), K(16.95, .46, .03, 'FIST'), K(17.1, .33, -.01, 'OPEN'), K(17.3, .22, -.04, 'OPEN'), K(17.6, .20, -.04, 'REST'),
+  // one fast stroke across the portal: a rift, which cuts it shut
+  K(18.3, .16, .20, 'POINT', { pw: .100 }), K(18.9, .16, .20, 'POINT', { pw: .100 }), K(19.12, -.42, -.40, 'POINT', { pw: .100 }), K(19.5, -.42, -.40, 'REST', { pw: .100 }),
+  // a bolt, thrown at the other hand's shield
+  K(20.4, .44, -.06, 'REST'), K(21.3, .44, -.06, 'FIST'), K(22.6, .46, -.07, 'FIST'), K(22.75, .34, -.05, 'OPEN'), K(22.95, .26, -.04, 'OPEN'),
+  // a second shield, then both together: the great seal. Pull apart, turn, push, shatter
+  K(23.6, .40, .02, 'OPEN'), K(25.3, .40, .02, 'OPEN'), K(26.2, .13, .02, 'OPEN'), K(26.8, .13, .02, 'OPEN'),
+  K(28.0, .40, .04, 'OPEN'), K(29.0, .36, .20, 'OPEN'), K(29.9, .36, -.14, 'OPEN'), K(30.5, .40, .04, 'OPEN'),
+  K(30.72, .40, .04, 'OPEN', { pw: .150 }), K(31.4, .40, .04, 'OPEN', { pw: .108 }), K(31.9, .40, .04, 'FIST'), K(32.3, .40, .04, 'REST'),
+  // tether. The other hand lets go and it becomes a whip
+  K(33.0, .10, -.16, 'PINCH', { rol: .15 }), K(33.6, .10, -.16, 'PINCH', { rol: .15 }), K(35.0, .50, -.02, 'PINCH', { rol: .25 }), K(35.6, .44, 0, 'PINCH', { rol: .2 }),
+  K(36.6, .44, .12, 'PINCH', { rol: .1 }), K(36.95, .54, .24, 'PINCH'), K(37.1, .24, .02, 'PINCH', { rol: .1 }), K(37.8, .26, 0, 'PINCH', { rol: .1 }),
+  K(38.1, .46, .20, 'PINCH'), K(38.25, .18, -.04, 'PINCH', { rol: .1 }), K(38.9, .22, -.04, 'PINCH', { rol: .1 }), K(39.2, .24, -.04, 'REST'),
+  // palms facing each other: an orb. Clap: nova
+  K(40.0, .24, -.04, 'OPEN', { yaw: 1.3 }), K(41.6, .22, -.02, 'OPEN', { yaw: 1.3 }), K(42.2, .20, 0, 'OPEN', { yaw: 1.3 }), K(42.45, .06, 0, 'OPEN', { yaw: 1.3 }), K(42.6, .06, 0, 'REST', { yaw: 1.3 }),
+  // mirror
+  K(43.3, .30, -.06, 'REST'), K(43.9, .10, -.02, 'FIST'), K(44.5, .10, -.02, 'FIST'), K(46.5, .50, .14, 'FIST'), K(47.7, .50, .14, 'FIST'), K(48.1, .48, .10, 'REST'),
+  // a shield, shattered. The other hand stops time and winds it back
+  K(48.9, .40, -.02, 'OPEN'), K(50.6, .40, -.02, 'FIST'), K(51.05, .40, -.02, 'REST'), K(55.6, .40, -.04, 'REST'), K(57.0, 1.0, -1.3, 'REST'), K(DEMO_LEN, 1.0, -1.3, 'REST'),
 ], [
-  K(0, -1.0, -1.3, .105, 0, 0, 0, 'REST'), K(14.6, -1.0, -1.3, .105, 0, 0, 0, 'REST'), K(15.8, -.46, -.08, .105, 0, 0, 0, 'REST'), K(16.1, -.46, -.08, .105, 0, 0, 0, 'OPEN'),
-  K(17.4, -.42, .04, .105, .5, .1, 0, 'OPEN'), K(18.4, -.44, -.04, .105, 0, 0, 0, 'OPEN'), K(18.6, -.42, -.06, .105, 0, 0, 0, 'FIST'),
-  K(19.3, -.10, -.16, .105, 0, 0, -.15, 'PINCH'), K(19.9, -.10, -.16, .105, 0, 0, -.15, 'PINCH'), K(21.4, -.52, -.06, .105, 0, 0, -.25, 'PINCH'),
-  K(22.4, -.46, .12, .105, 0, 0, -.1, 'PINCH'), K(22.9, -.46, .12, .105, 0, 0, 0, 'REST'),
-  K(23.6, -.10, -.02, .105, 0, 0, 0, 'FIST'), K(24.2, -.10, -.02, .105, 0, 0, 0, 'FIST'), K(26.2, -.50, -.14, .105, 0, 0, 0, 'FIST'), K(27.6, -.50, -.14, .105, 0, 0, 0, 'FIST'),
-  K(28.0, -.50, -.12, .105, 0, 0, 0, 'REST'), K(29.6, -1.0, -1.3, .105, 0, 0, 0, 'REST'), K(DEMO_LEN, -1.0, -1.3, .105, 0, 0, 0, 'REST'),
+  K(0, -1.0, -1.3, 'REST'), K(20.0, -1.0, -1.3, 'REST'), K(21.2, -.40, .02, 'REST'), K(21.45, -.40, .02, 'OPEN'),
+  K(25.3, -.40, .02, 'OPEN'), K(26.2, -.13, .02, 'OPEN'), K(26.8, -.13, .02, 'OPEN'),
+  K(28.0, -.40, .04, 'OPEN'), K(29.0, -.36, -.14, 'OPEN'), K(29.9, -.36, .20, 'OPEN'), K(30.5, -.40, .04, 'OPEN'),
+  K(30.72, -.40, .04, 'OPEN', { pw: .150 }), K(31.4, -.40, .04, 'OPEN', { pw: .108 }), K(31.9, -.40, .04, 'FIST'), K(32.3, -.40, .04, 'REST'),
+  K(33.0, -.10, -.16, 'PINCH', { rol: -.15 }), K(33.6, -.10, -.16, 'PINCH', { rol: -.15 }), K(35.0, -.50, -.06, 'PINCH', { rol: -.25 }), K(35.6, -.44, -.02, 'REST'),
+  K(36.6, -1.0, -1.0, 'REST'), K(39.0, -1.0, -1.0, 'REST'),
+  K(40.0, -.24, -.04, 'OPEN', { yaw: -1.3 }), K(41.6, -.22, -.02, 'OPEN', { yaw: -1.3 }), K(42.2, -.20, 0, 'OPEN', { yaw: -1.3 }), K(42.45, -.06, 0, 'OPEN', { yaw: -1.3 }), K(42.6, -.06, 0, 'REST', { yaw: -1.3 }),
+  K(43.3, -.30, -.06, 'REST'), K(43.9, -.10, -.02, 'FIST'), K(44.5, -.10, -.02, 'FIST'), K(46.5, -.50, -.14, 'FIST'), K(47.7, -.50, -.14, 'FIST'), K(48.1, -.50, -.12, 'REST'),
+  K(49.6, -.40, 0, 'REST'), K(50.7, -.40, 0, 'HORNS'), K(51.9, -.40, 0, 'HORNS'), K(53.1, -.40, 0, 'HORNS', { rol: -.9 }), K(53.9, -.40, 0, 'HORNS', { rol: -.9 }), K(54.7, -.40, 0, 'HORNS'), K(54.9, -.40, 0, 'REST'),
+  K(55.6, -.44, -.06, 'REST'), K(57.0, -1.0, -1.3, 'REST'), K(DEMO_LEN, -1.0, -1.3, 'REST'),
 ]];
-for (const keys of KEYS) keys.forEach((k, i) => {
-  if (!k.circ) return; const c = k.circ, e = c.a0 + TAU * c.turns, nx = keys[i + 1];
-  k.x = c.cx + c.r * Math.cos(c.a0); k.y = c.cy + c.r * Math.sin(c.a0);
-  if (nx.x === null) { nx.x = c.cx + c.r * Math.cos(e); nx.y = c.cy + c.r * Math.sin(e); }
-});
+// A key with circ sets its own start point, and the end point of the key after it.
+function prepKeys(set) {
+  for (const keys of set) keys.forEach((k, i) => {
+    if (!k.circ) return; const c = k.circ, e = c.a0 + TAU * c.turns, nx = keys[i + 1];
+    k.x = c.cx + c.r * Math.cos(c.a0); k.y = c.cy + c.r * Math.sin(c.a0);
+    if (nx.x === null) { nx.x = c.cx + c.r * Math.cos(e); nx.y = c.cy + c.r * Math.sin(e); }
+  });
+  return set;
+}
+prepKeys(KEYS);
 const mkDemoHand = left => ({ left, on: false, x: 0, y: 0, pw: 100, yaw: 0, pit: 0, rol: 0, curl: POSES.REST.slice(), pinchK: 0 });
-const demo = { st: [mkDemoHand(false), mkDemoHand(true)], auto: true, pose: 'OPEN', two: false, ptr: null, t0: 0, cv: document.createElement('canvas'), ctx: null, bg: null, bgPlain: null, sleeve: '', cuff: '' };
+const demo = { st: [mkDemoHand(false), mkDemoHand(true)], keys: KEYS, len: DEMO_LEN, auto: true, pose: 'OPEN', two: false, roll: 0, ptr: null, t0: 0, cv: document.createElement('canvas'), ctx: null, bg: null, bgPlain: null, sleeve: '', cuff: '' };
 demo.cv.width = 960; demo.cv.height = 540; demo.ctx = demo.cv.getContext('2d');
 // Backdrop: a room with a window and a lamp, so the glow has something to fall on, and a figure for the hands to
 // belong to. Tall screens crop the room hard, so they get the version without the figure.
@@ -1114,7 +1352,7 @@ function makeBackdrop(figure) {
 }
 demo.bg = makeBackdrop(true); demo.bgPlain = makeBackdrop(false);
 function demoTargets(tt) {
-  return KEYS.map(keys => {
+  return demo.keys.map(keys => {
     let i = 0; while (i < keys.length - 2 && tt >= keys[i + 1].t) i++;
     const a = keys[i], b = keys[i + 1], u0 = clamp((tt - a.t) / (b.t - a.t), 0, 1), u = u0 * u0 * (3 - 2 * u0);
     const g = { x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), pw: lerp(a.pw, b.pw, u), yaw: lerp(a.yaw, b.yaw, u), pit: lerp(a.pit, b.pit, u), rol: lerp(a.rol, b.rol, u), pose: a.pose };
@@ -1123,11 +1361,11 @@ function demoTargets(tt) {
   });
 }
 function manualTargets(U) {
-  const p = demo.ptr || { x: .22 * U, y: 0 }, pw = .105;
+  const p = demo.ptr || { x: .22 * U, y: 0 }, pw = .105, cup = demo.pose === 'CUP';     // CUP: an open hand turned edge-on, palm inward
   let x = p.x / U, y = p.y / U;
   if (demo.pose === 'POINT') { x += .52 * pw; y -= 1.29 * pw; }          // put the fingertip, not the palm, under the pointer
-  const g = { x, y, pw, yaw: 0, pit: 0, rol: 0, pose: demo.pose };
-  return [g, demo.two ? Object.assign({}, g, { x: -x }) : null];
+  const g = { x, y, pw, yaw: cup ? 1.3 : 0, pit: 0, rol: demo.roll, pose: cup ? 'OPEN' : demo.pose };
+  return [g, demo.two ? Object.assign({}, g, { x: -x, yaw: -g.yaw, rol: -g.rol }) : null];
 }
 function synthHand(st) {
   const L = new Array(21), G = GEO; L[0] = [0, 0, 0];
@@ -1158,7 +1396,7 @@ function synthHand(st) {
   return { lm, wlm, label: st.left ? 'Left' : 'Right', unit: st.pw / (1280 * k) * 960 };
 }
 function demoStep(t, dt) {
-  const H = R.H, W = R.W, U = Math.min(H, W / 1.5), dets = [], tt = ((t - demo.t0) % DEMO_LEN + DEMO_LEN) % DEMO_LEN;
+  const H = R.H, W = R.W, U = Math.min(H, W / 1.5), dets = [], tt = ((t - demo.t0) % demo.len + demo.len) % demo.len;
   (demo.auto ? demoTargets(tt) : manualTargets(U)).forEach((g, i) => {
     const st = demo.st[i]; if (!g) { st.on = false; return; }
     const k = demo.auto || !st.on ? 1 : 1 - Math.exp(-dt * 16), kc = 1 - Math.exp(-dt / .055), pc = POSES[g.pose] || POSES.REST;
@@ -1195,21 +1433,76 @@ function paintDemo(dets) {
 /* ═════════════════════════ 7. Spells ═════════════════════════ */
 // Each spell reads hand state, keeps a little state of its own, and pushes draw commands and sparks.
 // Each returns 0..1: how much magic is up, which drives the grade of the camera image.
+// Two-hand spells run first and claim their hands (h.claim), so one-hand spells on those hands stand down.
 const pcol = (pal, j) => THEMES[pal].c.slice(j * 3, j * 3 + 3);        // 0 hot core, 1 body, 2 deep edge
 const SCENE_LIGHT = [[1, .72, .5], [.55, .35, 1], [1, .6, .35]];         // rough colour of each portal destination
+const FLAT = { right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1] };    // a sigil that faces the viewer
+const TIME_PAL = 1;                                                      // time magic is emerald whatever the theme
+const casts = [];                                                        // what was cast and when, newest last
+function cast(name) { casts.push({ t: +T.now.toFixed(2), name }); if (casts.length > 240) casts.shift(); caption(name); }
+const shake = a => { R.shake = Math.max(R.shake, a); };
+
+/* Short-lived effects. Each remembers whether it runs on the magic clock or the real one (see spark). */
 const flashes = [];
-function flash(x, y, size, pal, gain, dur = .35) { flashes.push({ x, y, size, pal, gain, dur, t0: T.now, rot: rnd(TAU) }); }
+function flash(x, y, size, pal, gain, dur = .35, kind = 1) { const lv = P.live || T.flow < .5; flashes.push({ x, y, size, pal, gain, dur, kind, lv, t0: fxNow(lv), rot: rnd(TAU) }); if (flashes.length > 48) flashes.shift(); }
 function stepFlashes() {
   for (let i = flashes.length - 1; i >= 0; i--) {
-    const f = flashes[i], u = (T.now - f.t0) / f.dur;
+    const f = flashes[i], u = (fxNow(f.lv) - f.t0) / f.dur;
     if (u >= 1) { flashes.splice(i, 1); continue; }
-    sprite(f.x, f.y, f.size * (.6 + .4 * u), 1, pcol(f.pal, 0), f.gain * (1 - u) * (1 - u), f.rot);
+    if (u >= 0) sprite(f.x, f.y, f.size * (.6 + .4 * u), f.kind, pcol(f.pal, f.kind ? 0 : 1), f.gain * (1 - u) * (1 - u), f.rot);
+  }
+}
+// A ring of sigil art that expands and burns away.
+const rings = [];
+function ringFx(x, y, r0, r1, dur, layer, pal, gain = 1, spin = 1) { const lv = P.live || T.flow < .5; rings.push({ x, y, r0, r1, dur, layer, pal, gain, spin, lv, t0: fxNow(lv), seed: rnd(10) }); if (rings.length > 16) rings.shift(); }
+function stepRings() {
+  for (let i = rings.length - 1; i >= 0; i--) {
+    const r = rings[i], u = (fxNow(r.lv) - r.t0) / r.dur;
+    if (u >= 1) { rings.splice(i, 1); continue; }
+    if (u < 0) continue;
+    const e = 1 - Math.pow(1 - u, 3);
+    DL.sigils.push(Object.assign({ x: r.x, y: r.y, rad: lerp(r.r0, r.r1, e), dissolve: sstep(.2, 1, u), pulse: 0, seed: r.seed, pal: r.pal, gain: r.gain * (1.6 - u), lay: [[r.layer, 0, r.spin * e * 1.2, 1, 1, 1]] }, FLAT));
+  }
+}
+// A jagged arc of light between two points. Its shape re-rolls about twenty times a second without keeping any state.
+const arcPts = new Float32Array(32);
+function arc(ax, ay, bx, by, amp, w, I, pal, key) {
+  const n = 14, dx = bx - ax, dy = by - ay, len = hyp(dx, dy) || 1, nx = -dy / len, ny = dx / len, k = key + Math.floor(T.now * 20) * 7.3;
+  let off = 0;
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1); off = off * .5 + hash1(i, k) - .5;
+    const o = off * amp * 2 * Math.sin(Math.PI * u);
+    arcPts[i * 2] = ax + dx * u + nx * o; arcPts[i * 2 + 1] = ay + dy * u + ny * o;
+  }
+  ribbon(arcPts, n, () => w, () => I, pal);
+}
+const zaps = [];
+function zap(ax, ay, bx, by, amp, pal, dur = .14) { zaps.push({ ax, ay, bx, by, amp, pal, dur, t0: T.now, key: rnd(99) }); if (zaps.length > 24) zaps.shift(); }
+function stepZaps() {
+  for (let i = zaps.length - 1; i >= 0; i--) {
+    const z = zaps[i], u = (T.now - z.t0) / z.dur;
+    if (u >= 1) { zaps.splice(i, 1); continue; }
+    arc(z.ax, z.ay, z.bx, z.by, z.amp, 1.4, 2.2 * (1 - u), z.pal, z.key);
   }
 }
 
+/* ── The pair of hands: what two-hand spells need to know ── */
+const duo = { ok: false, was: false, sep: 9, close: 0, face: 0, mx: 0, my: 0, pw: 100, vx: 0, vy: 0 };
+function duoUpdate(dt) {
+  const [a, b] = hands, D = duo; D.was = D.ok; D.ok = a.active && b.active && a.here && b.here;
+  if (!D.ok) return;
+  const dx = b.pc[0] - a.pc[0], dy = b.pc[1] - a.pc[1], len = hyp(dx, dy) || 1, pw = (a.pw + b.pw) / 2, sep = len / pw;
+  // closing speed, palm widths a second. Only fresh detections update it, so it keeps its last value through a dropped frame
+  if (!D.was) D.close = 0; else if (a.visible && b.visible) D.close += ((D.sep - sep) / dt - D.close) * (1 - Math.exp(-dt / .08));
+  D.sep = sep; D.pw = pw; D.mx = (a.pc[0] + b.pc[0]) / 2; D.my = (a.pc[1] + b.pc[1]) / 2;
+  D.vx = (a.vel[0] + b.vel[0]) / 2; D.vy = (a.vel[1] + b.vel[1]) / 2;
+  // 1 when both palms lie square to the line between the hands (they face each other), 0 when both face the camera
+  D.face = Math.min(Math.abs(a.normal[0] * dx + a.normal[1] * dy), Math.abs(b.normal[0] * dx + b.normal[1] * dy)) / len;
+}
+
 /* ── Shield: open palm ── */
-const mkShield = () => ({ state: 'off', t0: 0, tDone: -9, lit: false, pos: [0, 0], vel: [0, 0], u0: [0, 1, 0], r0: [1, 0, 0], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1],
-  rad: [100], radV: [0], dissolve: 0, shatter: false, pulseT: -9, pushT: 0, pushCool: 0, seed: 0, pal: 0, em: {}, emHead: {} });
+const mkShield = () => ({ state: 'off', t0: 0, fx0: 0, tDone: -9, lit: false, pos: [0, 0], vel: [0, 0], u0: [0, 1, 0], r0: [1, 0, 0], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1],
+  rad: [100], radV: [0], dissolve: 0, shatter: false, dieT: 0, dieDur: .65, dieLive: false, ghost: false, edgeT: 0, cool: 0, pulseT: -9, pushT: 0, pushCool: 0, seed: 0, pal: 0, em: {}, emHead: {} });
 const shields = [mkShield(), mkShield()];
 const anchor = h => [h.pc[0] + h.up[0] * h.pw * .3, h.pc[1] + h.up[1] * h.pw * .3];
 // A point on a sigil ring, projected the way the vertex shader does: [x, y, outX, outY, tanX, tanY]
@@ -1227,19 +1520,38 @@ function shieldBurst(S, n, vMin, vMax, rimOnly) {
     spark(q[0], q[1], q[2] * vo + q[4] * vt + S.vel[0] * .4, q[3] * vo + q[5] * vt + S.vel[1] * .4, rnd(.35, 1.3), rnd(1.1, 2.6), rnd(1.2, 2.6), rnd(150, 520), S.pal, .03);
   }
 }
+// The burn-away runs on the magic clock, so a time stop hangs it half-burnt and winding back puts the shield together again.
+function shieldDie(S, shatter) { const lv = T.flow < .5; Object.assign(S, { state: 'dying', shatter, dieLive: lv, dieT: fxNow(lv), dieDur: shatter ? .3 : .65 }); }
+function shieldDraw(S, charge, t) {
+  const lay = [], tf = T.fx - S.fx0, x = S.pos[0], y = S.pos[1], rad = S.rad[0], live = 1 - S.dissolve;
+  for (let l = 0; l < 4; l++) { const L = LAYERS[l], e = clamp((charge - .1 * l) / .7, 0, 1); lay.push([l, L.depth, L.ph + L.spin * tf, e * e * (3 - 2 * e), L.dir, 1]); }
+  const pulse = t - S.pulseT < .5 ? .05 + (t - S.pulseT) * 3 : 0;
+  DL.sigils.push({ x, y, right: S.right, up: S.up, normal: S.normal, rad, lay, dissolve: S.dissolve, pulse, seed: S.seed, pal: S.pal, gain: .45 + .55 * charge + .55 * Math.exp(-(t - S.tDone) * 5) });
+  distort(x, y, rad * 1.05, 2, .0022 * charge * live);                   // the disc bends the image behind it slightly
+  sprite(x, y, rad * 1.5, 0, pcol(S.pal, 2), .07 * charge * live);
+  return lay;
+}
 function shieldUpdate(S, h, t, dt) {
-  const C = CFG.shield, seen = h.active && h.visible;
+  const C = CFG.shield, seen = h.active && h.visible, wound = chrono.state !== 'off';
   if (S.state === 'off') {
-    if (!(seen && h.pose === 'OPEN' && h.flat > C.flat && t - h.poseT > C.armS && h.speed < C.stillPw)) return 0;
-    Object.assign(S, { state: 'on', t0: t, tDone: -9, lit: false, dissolve: 0, shatter: false, pulseT: -9, pushT: 0, pushCool: 0, seed: rnd(10), pal: App.theme,
-      pos: anchor(h), vel: [0, 0], u0: h.up.slice(), r0: h.right.slice(), rad: [h.pw * C.radiusPw * .55], radV: [0] });
+    if (seen && !h.claim && t > S.cool && h.pose === 'OPEN' && h.flat > C.flat && t - h.poseT > C.armS && h.speed < C.stillPw) {
+      Object.assign(S, { state: 'on', t0: t, fx0: T.fx, tDone: -9, lit: false, dissolve: 0, shatter: false, ghost: false, edgeT: 0, pulseT: -9, pushT: 0, pushCool: 0, seed: rnd(10), pal: App.theme,
+        pos: anchor(h), vel: [0, 0], u0: h.up.slice(), r0: h.right.slice(), rad: [h.pw * C.radiusPw * .55], radV: [0] });
+    } else {
+      // time wound back to when the last shield still stood: it is there again, un-burning as time runs back
+      if (S.ghost && wound && T.fx < S.dieT + S.dieDur) { S.dissolve = clamp((T.fx - S.dieT) / S.dieDur, 0, 1); shieldDraw(S, clamp((T.fx - S.fx0) / C.igniteS, 0, 1), t); }
+      return 0;
+    }
   }
   if (S.state === 'on') {
-    if (!h.active || (!h.visible && h.lost > C.graceS)) S.state = 'dying';                                   // lost: fade
-    else if (seen && h.pose === 'FIST' && t - h.poseT > .08) { S.state = 'dying'; S.shatter = true; shieldBurst(S, 1500, 120, 900); wave(S.pos[0], S.pos[1], S.rad[0] * 2.4, .6, .03, S.pal); flash(S.pos[0], S.pos[1], S.rad[0] * 2, S.pal, 2.2); }
-    else if (seen && (h.pointing || h.pose === 'PINCH') && t - h.poseT > .3) S.state = 'dying';              // hand moved on: fade
+    S.edgeT = seen && h.flat < C.edge ? S.edgeT + dt : 0;
+    if (!h.active || (!h.visible && h.lost > C.graceS)) shieldDie(S, false);                                 // lost: fade
+    else if (seen && h.pose === 'FIST' && t - h.poseT > .08) { shieldDie(S, true); shieldBurst(S, 1500, 120, 900); wave(S.pos[0], S.pos[1], S.rad[0] * 2.4, .6, .03, S.pal); flash(S.pos[0], S.pos[1], S.rad[0] * 2, S.pal, 2.2); }
+    else if (seen && (h.pointing || h.pose === 'PINCH' || h.pose === 'HORNS') && t - h.poseT > .3) shieldDie(S, false);   // hand moved on: fade
+    else if (S.edgeT > C.edgeS || (h.claim && h.claim !== 'seal')) shieldDie(S, false);                    // palm turned edge-on, or the hand joined another spell
   }
-  if (seen) {
+  const held = wound && S.state === 'dying' && !S.dieLive;               // caught mid-burn by a time stop: it hangs where it was
+  if (seen && !held) {
     // The disc rides the hand on a spring. Leftover tracking jitter reads as weight, not as shake.
     springV(S.pos, S.vel, anchor(h), 30, dt); springV(S.rad, S.radV, [h.pw * C.radiusPw], 14, dt);
     const k = 1 - Math.exp(-dt * 16);
@@ -1247,20 +1559,20 @@ function shieldUpdate(S, h, t, dt) {
     const up = v3.norm([S.u0[0], S.u0[1], S.u0[2] * .85]);               // lean a little toward the viewer so it stays readable
     let ri = [S.r0[0], S.r0[1], S.r0[2] * .85]; ri = v3.sub(ri, v3.mul(up, v3.dot(ri, up)));
     if (v3.len(ri) > .15) { ri = v3.norm(ri); let n = v3.cross(ri, up); if (n[2] < 0) n = v3.mul(n, -1); S.up = up; S.right = ri; S.normal = n; }
-  } else { const d = Math.exp(-dt * 6); S.pos[0] += S.vel[0] * dt; S.pos[1] += S.vel[1] * dt; S.vel[0] *= d; S.vel[1] *= d; }
-  const charge = clamp((t - S.t0) / C.igniteS, 0, 1), x = S.pos[0], y = S.pos[1], rad = S.rad[0];
-  if (charge >= 1 && !S.lit) { S.lit = true; S.tDone = S.pulseT = t; wave(x, y, rad * 1.9, .55, .02, S.pal); flash(x, y, rad * 1.5, S.pal, .8); shieldBurst(S, 260, 80, 420, true); }
-  if (S.state === 'dying') { S.dissolve += dt / (S.shatter ? .3 : .65); if (S.dissolve >= 1) { S.state = 'off'; return 0; } }
+  } else if (!held) { const d = Math.exp(-dt * 6); S.pos[0] += S.vel[0] * dt; S.pos[1] += S.vel[1] * dt; S.vel[0] *= d; S.vel[1] *= d; }
+  if (S.state === 'fused') return 0;                                     // the great seal draws for both hands
+  const charge = clamp((held ? T.fx - S.fx0 : t - S.t0) / C.igniteS, 0, 1), x = S.pos[0], y = S.pos[1], rad = S.rad[0];
+  if (charge >= 1 && !S.lit) { S.lit = true; S.tDone = S.pulseT = t; wave(x, y, rad * 1.9, .55, .02, S.pal); flash(x, y, rad * 1.5, S.pal, .8); shieldBurst(S, 260, 80, 420, true); cast('Shield'); }
+  if (S.state === 'dying') { S.dissolve = clamp((fxNow(S.dieLive) - S.dieT) / S.dieDur, 0, 1); if (S.dissolve >= 1) { S.state = 'off'; S.ghost = !S.dieLive; return 0; } }
   if (S.state === 'on' && S.lit && seen) {                               // a quick push toward the camera fires a pulse
     S.pushCool -= dt; S.pushT = h.approach > C.pushRate ? S.pushT + dt : 0;
-    if (S.pushT > C.pushHoldS && S.pushCool <= 0) { S.pulseT = t; S.pushCool = .7; S.pushT = 0; shieldBurst(S, 420, 200, 800, true); wave(x, y, rad * 2.6, .6, .035, S.pal); flash(x, y, rad * 1.8, S.pal, 1); }
+    if (S.pushT > C.pushHoldS && S.pushCool <= 0) { S.pulseT = t; S.pushCool = .7; S.pushT = 0; shieldBurst(S, 420, 200, 800, true); wave(x, y, rad * 2.6, .6, .035, S.pal); flash(x, y, rad * 1.8, S.pal, 1); cast('Pulse'); }
   }
-  const rot = [], rv = [], live = 1 - S.dissolve;
+  const lay = shieldDraw(S, charge, t), live = 1 - S.dissolve;
   for (let l = 0; l < 4; l++) {
-    const L = LAYERS[l], e = clamp((charge - .1 * l) / .7, 0, 1), r = e * e * (3 - 2 * e);
-    rot.push(L.ph + L.spin * (t - S.t0)); rv.push(r);
+    const L = LAYERS[l], r = lay[l][3];
     if (r > 0 && r < 1) {                                                // sparks pour off the head of each ring as it draws itself in
-      const ha = rot[l] + L.dir * r * TAU;
+      const ha = lay[l][2] + L.dir * r * TAU;
       for (let i = emitCount(S.emHead, 300, dt); i > 0; i--) {
         const q = ringPoint(S, L.r, ha + rnd(-.03, .03), L.depth), vt = -L.dir * rnd(60, 280), vo = rnd(-70, 170);
         spark(q[0], q[1], q[4] * vt + q[2] * vo, q[5] * vt + q[3] * vo, rnd(.25, .7), rnd(1.2, 2.4), 2, rnd(80, 300), S.pal, .025, rnd(dt));
@@ -1271,11 +1583,201 @@ function shieldUpdate(S, h, t, dt) {
     const L = LAYERS[(Math.random() * 4) | 0], q = ringPoint(S, L.r, rnd(TAU), L.depth), vt = rnd(-90, 90), vo = rnd(10, 130);
     spark(q[0], q[1], q[4] * vt + q[2] * vo + S.vel[0] * .5, q[5] * vt + q[3] * vo + S.vel[1] * .5, rnd(.35, 1), rnd(.9, 1.9), 1.2, rnd(20, 140), S.pal, .02, rnd(dt));
   }
-  const pulse = t - S.pulseT < .5 ? .05 + (t - S.pulseT) * 3 : 0;
-  DL.sigils.push({ x, y, right: S.right, up: S.up, normal: S.normal, rad, rot, rv, dissolve: S.dissolve, pulse, seed: S.seed, pal: S.pal, gain: .45 + .55 * charge + .55 * Math.exp(-(t - S.tDone) * 5) });
-  distort(x, y, rad * 1.05, 2, .0022 * charge * live);                   // the disc bends the image behind it slightly
-  sprite(x, y, rad * 1.5, 0, pcol(S.pal, 2), .07 * charge * live);
   return charge * live;
+}
+
+/* ── Great Seal: two lit shields brought together fuse into one large seal held between the hands ── */
+const seal = { state: 'off', lit: true, t0: 0, fx0: 0, pos: [0, 0], vel: [0, 0], rad: [100], radV: [0], right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], roll: 0, rollA: 0,
+  nearT: 0, lost: 0, dissolve: 0, shatter: false, dieT: 0, pulseT: -9, pushT: 0, pushCool: 0, seed: 0, pal: 0, em: {} };
+const SEAL_RINGS = [1, .775, .515, 1.03, 1.26, 1.41];
+function sealBurst(n, vMin, vMax) {
+  const Z = seal, sc = Z.rad[0] / 200;
+  for (let i = 0; i < n * P.q; i++) {
+    const r = Math.random() < .7 ? SEAL_RINGS[(Math.random() * 6) | 0] : rnd(.1, 1.3), q = ringPoint(Z, r, rnd(TAU), 0), vo = rnd(vMin, vMax) * sc, vt = rnd(-300, 300) * sc;
+    spark(q[0], q[1], q[2] * vo + q[4] * vt, q[3] * vo + q[5] * vt, rnd(.4, 1.5), rnd(1.1, 2.8), rnd(1.2, 2.6), rnd(150, 520), Z.pal, .03);
+  }
+}
+function sealEnd(t, shatter) {
+  seal.state = 'dying'; seal.shatter = shatter; seal.dieT = t;
+  for (const S of shields) if (S.state === 'fused') { S.state = 'off'; S.ghost = false; S.cool = t + .9; }      // the hands rest before they can shield again
+}
+function sealUpdate(t, dt) {
+  const C = CFG.seal, Z = seal, [A, B] = shields, [a, b] = hands;
+  const both = duo.ok && a.pose === 'OPEN' && b.pose === 'OPEN';
+  if (Z.state === 'off') {
+    const near = both && A.state === 'on' && A.lit && B.state === 'on' && B.lit && hyp(A.pos[0] - B.pos[0], A.pos[1] - B.pos[1]) < C.fusePw * duo.pw;
+    Z.nearT = near ? Z.nearT + dt : 0;
+    if (Z.nearT < C.fuseS) return 0;
+    const mx = (A.pos[0] + B.pos[0]) / 2, my = (A.pos[1] + B.pos[1]) / 2, r0 = (A.rad[0] + B.rad[0]) / 2;
+    Object.assign(Z, { state: 'on', t0: t, fx0: T.fx, pos: [mx, my], vel: [0, 0], rad: [r0], radV: [0], normal: [0, 0, 1], roll: 0, rollA: Math.atan2(B.pos[1] - A.pos[1], B.pos[0] - A.pos[0]),
+      nearT: 0, lost: 0, dissolve: 0, shatter: false, pulseT: t, pushT: 0, pushCool: .6, seed: rnd(10), pal: A.pal });
+    A.state = B.state = 'fused';
+    shieldBurst(A, 300, 100, 600, true); shieldBurst(B, 300, 100, 600, true);
+    flash(mx, my, r0 * 3.2, Z.pal, 2.6, .45); wave(mx, my, r0 * 4.5, .7, .04, Z.pal); ringFx(mx, my, r0, r0 * 3.2, .8, 4, Z.pal); shake(.5); cast('Great Seal');
+  }
+  const x = Z.pos[0], y = Z.pos[1];
+  if (Z.state === 'on') {
+    Z.lost = both ? 0 : Z.lost + dt;
+    if ([a, b].some(h => h.active && h.here && h.pose === 'FIST' && t - h.poseT > .08)) {                    // either fist shatters it
+      sealEnd(t, true); sealBurst(2600, 150, 1100); wave(x, y, Z.rad[0] * 2.6, .7, .045, Z.pal); flash(x, y, Z.rad[0] * 2.2, Z.pal, 2.8, .45); shake(.7);
+    } else if (Z.lost > C.graceS) sealEnd(t, false);                     // a hand left or changed pose: it fades
+    else {
+      a.claim = b.claim = 'seal';
+      if (both) {
+        const sx = B.pos[0] - A.pos[0], sy = B.pos[1] - A.pos[1], base = duo.pw * CFG.shield.radiusPw;
+        springV(Z.pos, Z.vel, [(A.pos[0] + B.pos[0]) / 2, (A.pos[1] + B.pos[1]) / 2], 22, dt);
+        springV(Z.rad, Z.radV, [Math.min(Math.max(base * C.minK, hyp(sx, sy) * C.growK + base * .55), C.maxRFrac * Math.min(R.H, R.W / 1.2))], 9, dt);   // it grows as the hands part
+        const ang = Math.atan2(sy, sx); Z.roll += wrapPi(ang - Z.rollA); Z.rollA = ang;                     // turning the hands like a wheel turns it
+        // it leans with the palms, but less than a shield does
+        let n = v3.norm([(A.normal[0] + B.normal[0]) * .3, (A.normal[1] + B.normal[1]) * .3, A.normal[2] + B.normal[2] + .4]);
+        n = v3.norm(v3.lerp(Z.normal, n, 1 - Math.exp(-dt * 10)));
+        const up = v3.norm(v3.sub([0, 1, 0], v3.mul(n, n[1])));
+        Z.normal = n; Z.up = up; Z.right = v3.cross(up, n);
+        Z.pushCool -= dt; Z.pushT = (a.approach + b.approach) / 2 > CFG.shield.pushRate ? Z.pushT + dt : 0;
+        if (Z.pushT > CFG.shield.pushHoldS && Z.pushCool <= 0) {                                            // both hands pushed: a shockwave
+          Z.pulseT = t; Z.pushCool = .9; Z.pushT = 0;
+          sealBurst(1100, 300, 1200); wave(x, y, R.H * 1.5, .9, .06, Z.pal); wave(x, y, Z.rad[0] * 2.4, .6, .04, Z.pal); flash(x, y, Z.rad[0] * 2.4, Z.pal, 1.6, .4);
+          ringFx(x, y, Z.rad[0], Z.rad[0] * 2.4, .8, 4, Z.pal, 1.2); shake(.9); cast('Shockwave');
+        }
+      }
+    }
+  }
+  if (Z.state === 'dying') { Z.dissolve = (t - Z.dieT) / (Z.shatter ? .4 : .8); if (Z.dissolve >= 1) { Z.state = 'off'; return 0; } }
+  const rad = Z.rad[0], live = 1 - Z.dissolve, charge = clamp((t - Z.t0) / .7, 0, 1), tf = T.fx - Z.fx0, rl = Z.roll;
+  const e = j => { const v = clamp((charge - .15 * j) / .55, 0, 1); return v * v * (3 - 2 * v); };
+  const pulse = t - Z.pulseT < .6 ? .05 + (t - Z.pulseT) * 2.6 : 0, gain = .9 + .6 * Math.exp(-(t - Z.t0) * 3);
+  const base = { right: Z.right, up: Z.up, normal: Z.normal, dissolve: Z.dissolve, seed: Z.seed, pal: Z.pal };
+  DL.sigils.push(Object.assign({ x, y, rad, pulse, gain, lay: [
+    [0, 0, 1.57 + .10 * tf + rl, 1, 1, 1], [5, .07, .4 - .20 * tf + rl, e(0), -1, 1], [2, .14, 2.2 + .34 * tf + rl, 1, 1, 1],
+    [4, -.03, .9 - .16 * tf + rl, e(1), -1, 1.22], [3, -.07, .3 + .50 * tf + rl, e(2), 1, 1.3]] }, base));
+  for (let j = 0; j < 4; j++) {                                          // four small seals ride the crown
+    const q = ringPoint(Z, 1.26, rl + j * TAU / 4 + .22 * tf, -.03);
+    DL.sigils.push(Object.assign({ x: q[0], y: q[1], rad: rad * .15, pulse: 0, gain: gain * .9, lay: [[2, 0, j - 1.1 * tf, e(2), 1, 1.9]] }, base));
+  }
+  if (Z.state === 'on') [[a, A], [b, B]].forEach(([h, S]) => {            // and one sits in each palm
+    if (h.active && h.here) DL.sigils.push({ x: S.pos[0], y: S.pos[1], right: S.right, up: S.up, normal: S.normal, rad: h.pw * .8, dissolve: 0, pulse: 0, seed: Z.seed + h.id, pal: Z.pal, gain: .8 * charge,
+      lay: [[2, 0, (h.id ? -.9 : .9) * tf, 1, 1, 1.9]] });
+  });
+  for (let i = emitCount(Z.em, 420 * clamp(rad / 300, .5, 1.6) * live, dt); i > 0; i--) {
+    const q = ringPoint(Z, SEAL_RINGS[(Math.random() * 6) | 0], rnd(TAU), 0), vt = rnd(-90, 90), vo = rnd(10, 150);
+    spark(q[0], q[1], q[4] * vt + q[2] * vo, q[5] * vt + q[3] * vo, rnd(.4, 1.2), rnd(.9, 2), 1.2, rnd(20, 140), Z.pal, .02, rnd(dt));
+  }
+  distort(x, y, rad * 1.1, 2, .003 * live); sprite(x, y, rad * 1.8, 0, pcol(Z.pal, 2), .08 * live);
+  return live;
+}
+
+/* ── Charge: a held fist gathers power. Opening the hand lets it go: a blast, or a bolt if the hand was moving ── */
+const mkCharge = () => ({ on: false, c: 0, rel: 0, spk: 0, dir: [1, 0], ready: false, spent: false, seed: 0, em: {} });
+const charges = [mkCharge(), mkCharge()];
+function blast(x, y, pw, p, pal) {
+  const sc = pw / 100;
+  for (let i = 0; i < (500 + 1300 * p) * P.q; i++) { const a = rnd(TAU), v = rnd(.15, 1) * (500 + 900 * p) * sc; spark(x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(.4, 1.3), rnd(1.1, 2.8), rnd(1.4, 3), rnd(0, 260), pal, .035); }
+  wave(x, y, pw * (5 + 6 * p), .6, .04 + .03 * p, pal); wave(x, y, pw * (3 + 3 * p), .9, .02, pal, .5);
+  flash(x, y, pw * (3 + 3 * p), pal, 2 + 1.5 * p, .4); ringFx(x, y, pw * 1.2, pw * (3.2 + 2.6 * p), .7, 4, pal, 1.1); shake(.35 + .5 * p);
+}
+function chargeUpdate(ch, h, t, dt) {
+  const C = CFG.charge, here = h.active && h.here, free = !h.claim, pal = App.theme, x = h.pc[0], y = h.pc[1], pw = h.pw;
+  if (here) {                                             // remember the fastest recent motion: a throw peaks just before the hand opens
+    const sp = hyp(h.vel[0], h.vel[1]); ch.spk *= Math.exp(-dt / .25);
+    if (sp > ch.spk) { ch.spk = sp; ch.dir = [h.vel[0] / (sp || 1), h.vel[1] / (sp || 1)]; }
+  }
+  // a fist another spell made use of (closing a portal, folding the mirror) gathers nothing until it has opened again
+  if (h.pose !== 'FIST') ch.spent = false; else if (h.claim) ch.spent = true;
+  if (here && free && !ch.spent && h.pose === 'FIST' && h.mean4 > .62) {  // the pose label lags the fingers by its hold time, so look at the fingers too
+    const hold = t - h.poseT; ch.rel = 0;
+    if (hold > C.minS) {                                               // (max: a flicker in the pose label restarts its timer, and must not drain the charge)
+      if (!ch.on) Object.assign(ch, { on: true, c: 0, ready: false, seed: rnd(10) });
+      ch.c = Math.max(ch.c, clamp((hold - C.minS) / C.fullS, 0, 1));
+    }
+  } else if (ch.on) {
+    ch.rel += dt;
+    if (ch.c < C.minC) ch.on = false;                                    // a fist that was only there to dismiss something: nothing to release
+    else if (here && free && !h.pinched && (h.pose === 'OPEN' || h.fst.every(f => f === 'E'))) {     // all four fingers straight: the hand opened, let it go
+      const p = .35 + .65 * ch.c;
+      if (ch.spk > C.throwPw * pw) {
+        const B = CFG.bolt, d = ch.dir, sc = pw / 100;
+        castBolt(x + d[0] * pw * .6, y + d[1] * pw * .6, d[0], d[1], clamp(ch.spk * 1.25, B.speedMin * R.H, B.speedMax * R.H), pw * (.34 + .16 * p), pal, false);
+        for (let i = 0; i < 260 * P.q; i++) { const a = rnd(TAU), v = rnd(40, 420) * sc, k = rnd(0, 700) * sc; spark(x, y, Math.cos(a) * v + d[0] * k, Math.sin(a) * v + d[1] * k, rnd(.3, .9), rnd(1, 2.4), rnd(1.5, 3), rnd(0, 260), pal, .035); }
+        flash(x, y, pw * 2.4, pal, 1.8, .3); wave(x, y, pw * 3.5, .45, .025, pal); shake(.25); cast('Bolt');
+      } else { blast(x, y, pw, p, pal); cast('Blast'); }
+      ch.on = false; ch.c = 0; shields[h.id].cool = t + C.coolS;
+    } else if (ch.rel > C.relS || !here || !free) {                      // let slip without opening: it fizzles
+      for (let i = 0; i < 140 * ch.c * P.q; i++) { const a = rnd(TAU), v = rnd(20, 160); spark(x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(.3, .9), rnd(.9, 1.8), 2, rnd(-120, 60), pal, .02); }
+      ch.on = false; ch.c = 0;
+    }
+  }
+  if (!ch.on) return 0;
+  const c = ch.c;
+  if (c >= 1 && !ch.ready) { ch.ready = true; flash(x, y, pw * 2.2, pal, 1.2, .3); wave(x, y, pw * 2.6, .4, .02, pal, .6); }   // full: a beat to say so
+  for (let i = emitCount(ch.em, 50 + 500 * c, dt); i > 0; i--) {          // sparks are drawn in to the fist
+    const a = rnd(TAU), r = pw * rnd(1.6, 3.2), sp = r / rnd(.25, .45), ca = Math.cos(a), sa = Math.sin(a);
+    spark(x + ca * r, y + sa * r, -ca * sp, -sa * sp, r / sp * .95, rnd(.9, 1.8), .15, 0, pal, .03, rnd(dt));
+  }
+  DL.sigils.push(Object.assign({ x, y, rad: pw * (1.3 - .2 * c), dissolve: 0, pulse: 0, seed: ch.seed, pal, gain: .5 + .9 * c, lay: [[7, 0, t * 2.2, sstep(0, .6, c), 1, 1], [3, 0, -t * 3, c, -1, .74]] }, FLAT));
+  sprite(x, y, pw * (1.2 + 1.8 * c), 0, pcol(pal, 1), .1 + 1.05 * c); sprite(x, y, pw * (.6 + .6 * c), 1, pcol(pal, 0), .2 + 2.2 * c, t * 3);
+  distort(x, y, pw * 2.4, 2, -.004 * c);                                 // the image is pulled in toward it
+  return .3 + .5 * c;
+}
+
+/* ── Bolts: thrown light. Lit shields and the great seal turn them aside, an open portal swallows them ── */
+const bolts = [];
+function castBolt(x, y, dx, dy, speed, r, pal, big) {
+  const b = { x, y, vx: dx * speed, vy: dy * speed, r, pal, big, age: 0, bounces: 0, tr: [], inD: [false, false, false], inP: false, em: {}, seed: rnd(10) };
+  [shields[0], shields[1], seal].forEach((D, k) => { b.inD[k] = hyp(x - D.pos[0], y - D.pos[1]) < D.rad[0]; });    // it does not bounce off something it starts inside
+  b.inP = hyp(x - portal.cx, y - portal.cy) < portal.R;
+  bolts.push(b); if (bolts.length > 12) bolts.shift();
+}
+function boltPop(b, x, y, n, back) {                      // the burst where a bolt ends. back: it hit a wall, so the sparks come back along its path
+  const sp = hyp(b.vx, b.vy) || 1, ux = b.vx / sp, uy = b.vy / sp, sc = b.r / 40;
+  for (let i = 0; i < n * P.q; i++) {
+    const a = rnd(TAU), v = rnd(60, 620) * sc, k = back ? -rnd(.1, .7) * sp * .5 : rnd(0, .4) * sp;
+    spark(x, y, Math.cos(a) * v + ux * k, Math.sin(a) * v + uy * k, rnd(.3, 1.1), rnd(1, 2.6), rnd(1.5, 3), rnd(100, 420), b.pal, .035);
+  }
+}
+function boltsUpdate(t, dt) {
+  const C = CFG.bolt, dtf = dt * T.flow, W2 = R.W / 2, H2 = R.H / 2; let magic = 0;      // bolts live on the magic clock: stopped time hangs them in the air
+  for (let i = bolts.length - 1; i >= 0; i--) {
+    const b = bolts[i]; let dead = false;
+    b.age += dtf; b.x += b.vx * dtf; b.y += b.vy * dtf;
+    for (let k = 0; k < 3 && !dead; k++) {
+      const D = k < 2 ? shields[k] : seal, rr = D.rad[0], dx = b.x - D.pos[0], dy = b.y - D.pos[1], dist = hyp(dx, dy) || 1, inside = D.state === 'on' && D.lit && dist < rr;
+      if (inside && !b.inD[k]) {
+        const nx = dx / dist, ny = dy / dist, vn = b.vx * nx + b.vy * ny;
+        if (vn < 0) {                                       // crossed the rim on the way in: reflect off it
+          b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny; b.x = D.pos[0] + nx * rr; b.y = D.pos[1] + ny * rr; D.pulseT = t;
+          boltPop(b, b.x, b.y, 260, false); flash(b.x, b.y, b.r * 5, b.pal, 2, .3); wave(b.x, b.y, b.r * 7, .45, .03, b.pal); shake(.3);
+          for (let j = 0; j < 3; j++) { const a = Math.atan2(ny, nx) + rnd(-1.2, 1.2); zap(b.x, b.y, D.pos[0] + Math.cos(a) * rr, D.pos[1] + Math.sin(a) * rr, rr * .05, D.pal); }
+          cast('Deflected'); if (++b.bounces > C.bounces) dead = true;
+          continue;
+        }
+      }
+      b.inD[k] = inside;
+    }
+    const inP = portal.state === 'open' && hyp(b.x - portal.cx, b.y - portal.cy) < portal.R * .85;
+    if (!dead && inP && !b.inP) {                           // into an open portal: gone
+      for (let j = 0; j < 240 * P.q; j++) { const a = rnd(TAU), r = portal.R * rnd(.2, .95), ca = Math.cos(a), sa = Math.sin(a); spark(portal.cx + ca * r, portal.cy + sa * r, -ca * r * 2.2, -sa * r * 2.2, rnd(.25, .45), rnd(1, 2.2), .2, 0, b.pal, .03); }
+      flash(b.x, b.y, b.r * 5, b.pal, 1.8, .3); wave(portal.cx, portal.cy, portal.R * 1.5, .6, .035, portal.pal, .4); portal.kick = t; cast('Swallowed'); dead = true;
+    }
+    b.inP = inP;
+    if (!dead && (Math.abs(b.x) > W2 || Math.abs(b.y) > H2)) {            // the edge of the picture: it bursts there
+      const ex = clamp(b.x, -W2, W2), ey = clamp(b.y, -H2, H2);
+      boltPop(b, ex, ey, b.big ? 900 : 320, true); flash(ex, ey, b.r * (b.big ? 9 : 6), b.pal, b.big ? 3 : 1.8, .35); wave(ex, ey, b.r * (b.big ? 14 : 8), .5, b.big ? .05 : .03, b.pal);
+      if (b.big) shake(.7); dead = true;
+    }
+    if (!dead && b.age > C.lifeS) { boltPop(b, b.x, b.y, 200, false); dead = true; }
+    if (dead) { bolts.splice(i, 1); continue; }
+    const tr = b.tr; if (dtf > 0) { tr.push(b.x, b.y); if (tr.length > 32) tr.splice(0, 2); }
+    const n = tr.length / 2, wd = b.r * .16;
+    if (n > 1) { for (let j = 0; j < n * 2; j++) scratch[j] = tr[j]; ribbon(scratch, n, j => wd * (.25 + .75 * j / (n - 1)), j => 2.2 * Math.pow(j / (n - 1), 1.5), b.pal); }
+    sprite(b.x, b.y, b.r * 2.6, 1, pcol(b.pal, 0), 2.4, t * 6 + b.seed); sprite(b.x, b.y, b.r * 5, 0, pcol(b.pal, 1), .45); distort(b.x, b.y, b.r * 3.5, 2, .004);
+    if (b.big) DL.orbs.push({ x: b.x, y: b.y, size: b.r * 1.9, pal: b.pal, gain: 1.1, seed: b.seed, charge: 1 });
+    for (let j = emitCount(b.em, (b.big ? 900 : 420) * T.flow, dt); j > 0; j--) {
+      const a = rnd(TAU), v = rnd(20, 200), f = Math.random();
+      spark(b.x - b.vx * dt * f, b.y - b.vy * dt * f, Math.cos(a) * v + b.vx * rnd(-.05, .25), Math.sin(a) * v + b.vy * rnd(-.05, .25), rnd(.25, .8), rnd(.9, 2.2) * (b.big ? 1.3 : 1), 2.4, rnd(40, 260), b.pal, .03, f * dt);
+    }
+    magic = .5;
+  }
+  return magic;
 }
 
 /* ── Fingertip: sparks and a light trail while pointing; faint glints otherwise ── */
@@ -1294,6 +1796,7 @@ function penUpdate(h, t, dt) {
     }
     h.lastTip = [x, y];
     sprite(x, y, h.pw * .55, 1, pcol(pal, 0), 1.5, t * 1.3);
+    if (!h.claim) riftCheck(h, t);
   } else {
     h.lastTip = null;
     if (h.active && h.visible) {
@@ -1311,8 +1814,48 @@ function penUpdate(h, t, dt) {
   return on ? .35 : 0;
 }
 
+/* ── Rift: one fast straight stroke of a pointing finger cuts the picture open; it heals in a moment ── */
+const rift = { on: false, t0: 0, x: 0, y: 0, a: 0, hl: 100, gap: 30, pal: 0, cool: 0, seed: 0, em: {} };
+function riftCheck(h, t) {
+  const C = CFG.slash, s = h.swipe, n = s.length / 3;
+  // not while a ring is being drawn, nor straight after circling, nor in the moment a portal opens
+  if (n < 3 || t < rift.cool || t - h.poseT < .12 || t - h.curveT < .35 || portal.state === 'forming' || (portal.state === 'open' && t - portal.t0 < 1)) return;
+  let L = 0; for (let i = 1; i < n; i++) L += hyp(s[i * 3] - s[i * 3 - 3], s[i * 3 + 1] - s[i * 3 - 2]);
+  const x0 = s[0], y0 = s[1], x1 = s[n * 3 - 3], y1 = s[n * 3 - 2], dx = x1 - x0, dy = y1 - y0, chord = hyp(dx, dy);
+  if (chord < C.minPw * h.pw || chord < C.straight * L) return;         // long enough inside the time window, and straight
+  const m = Math.max(1, Math.round(n / 3)), j = (n - 1 - m) * 3;         // and it must not swing: compare how it starts with how it ends
+  if (Math.abs(wrapPi(Math.atan2(y1 - s[j + 1], x1 - s[j]) - Math.atan2(s[m * 3 + 1] - y0, s[m * 3] - x0))) > C.maxTurn) return;
+  const ux = dx / chord, uy = dy / chord, hl = Math.min(chord * .8, R.H * .75), cx = (x0 + x1) / 2 + dx * .1, cy = (y0 + y1) / 2 + dy * .1, sc = h.pw / 100, pal = App.theme;
+  Object.assign(rift, { on: true, t0: t, x: cx, y: cy, a: Math.atan2(dy, dx), hl, gap: C.gapPw * h.pw, pal, cool: t + C.coolS, seed: rnd(10) });
+  for (let i = 0; i < 700 * P.q; i++) {                                  // sparks thrown off both sides of the cut
+    const u = rnd(-1, 1), sd = Math.random() < .5 ? -1 : 1, v = rnd(60, 620) * sc, al = rnd(-.2, .9) * 500 * sc;
+    spark(cx + ux * u * hl, cy + uy * u * hl, -uy * sd * v + ux * al, ux * sd * v + uy * al, rnd(.3, 1.1), rnd(1, 2.4), rnd(1.5, 3), rnd(100, 400), pal, .035);
+  }
+  flash(cx, cy, hl * 1.2, pal, 2, .3); wave(cx, cy, hl * 1.6, .5, .03, pal, 0); shake(.4); cast('Rift');
+  s.length = 0; h.circ.reset();
+  if (portal.state === 'open') {                                         // a cut through an open portal closes it
+    const px = portal.cx - cx, py = portal.cy - cy, al = clamp(px * ux + py * uy, -hl, hl);
+    if (hyp(px - ux * al, py - uy * al) < portal.R * .8) { portal.state = 'closing'; portal.t0 = t; }
+  }
+}
+function riftUpdate(t, dt) {
+  const C = CFG.slash, Z = rift, age = t - Z.t0;
+  if (!Z.on || age >= C.openS + C.holdS + C.healS) { Z.on = false; R.cutK[0] = 0; return 0; }
+  const k = age < C.openS ? 1 - Math.pow(1 - age / C.openS, 2) : 1 - sstep(0, 1, (age - C.openS - C.holdS) / C.healS);
+  const ux = Math.cos(Z.a), uy = Math.sin(Z.a), N = 12, I = 3 * Math.exp(-age * 8) + .2 * k;
+  R.cut[0] = Z.x / R.H; R.cut[1] = Z.y / R.H; R.cut[2] = Z.a; R.cut[3] = Z.hl / R.H;
+  R.cutK[0] = Z.gap * k / R.H; R.cutK[1] = 1.2 * (.3 + .7 * k); R.cutK[2] = Z.seed; R.cutCol = pcol(Z.pal, 1);
+  for (let i = 0; i < N; i++) { const u = (i / (N - 1) * 2 - 1) * Z.hl; scratch[i * 2] = Z.x + ux * u; scratch[i * 2 + 1] = Z.y + uy * u; }
+  ribbon(scratch, N, i => 2.2 * Math.sin(Math.PI * (i + .5) / N), i => I * Math.sin(Math.PI * (i + .5) / N), Z.pal);     // the blade of light that made the cut
+  for (let i = emitCount(Z.em, 320 * k, dt); i > 0; i--) {                // embers leak from the gap
+    const u = rnd(-1, 1), sd = Math.random() < .5 ? -1 : 1, g = Z.gap * k * (1 - u * u), v = rnd(10, 120);
+    spark(Z.x + ux * u * Z.hl - uy * sd * g, Z.y + uy * u * Z.hl + ux * sd * g, -uy * sd * v, ux * sd * v, rnd(.3, .9), rnd(.8, 1.8), 2, rnd(-40, 120), Z.pal, .02, rnd(dt));
+  }
+  return .55 * k;
+}
+
 /* ── Portal: point and draw circles ── */
-const portal = { state: 'none', cx: 0, cy: 0, R: 100, t0: 0, dir: 1, arc: 0, head: 0, tSeen: 0, fade: 0, scene: (Q.get('scene') | 0) - 1, seed: 1, grab: 0, pal: 0, em: {} };
+const portal = { state: 'none', cx: 0, cy: 0, R: 100, t0: 0, dir: 1, arc: 0, head: 0, tSeen: 0, fade: 0, scene: (Q.get('scene') | 0) - 1, seed: 1, grab: 0, kick: -9, pal: 0, em: {} };
 function portalBurst(n, rad, vMin, vMax) {
   const p = portal;
   for (let i = 0; i < n * P.q; i++) {
@@ -1323,7 +1866,7 @@ function portalBurst(n, rad, vMin, vMax) {
 function portalUpdate(t, dt) {
   const C = CFG.circle, Pc = CFG.portal, p = portal;
   let drawer = null, best = 0;
-  for (const h of hands) if (h.active && h.here && t - h.pointT < .25 && t - h.circ.lastT < C.idleS && h.circ.turns > best) { best = h.circ.turns; drawer = h; }
+  for (const h of hands) if (h.active && h.here && !h.claim && t - h.pointT < .25 && t - h.circ.lastT < C.idleS && h.circ.turns > best) { best = h.circ.turns; drawer = h; }
   if (drawer && best >= C.igniteTurns && (p.state === 'none' || p.state === 'forming')) {
     const fit = drawer.circ.fit(), pw = drawer.pw;
     if (fit && fit.rmse / fit.r < C.maxRmse && fit.r > C.minRPw * pw && fit.r < C.maxRPw * pw) {
@@ -1334,7 +1877,7 @@ function portalUpdate(t, dt) {
       p.head = Math.atan2(drawer.ptip[1] - p.cy, drawer.ptip[0] - p.cx); p.tSeen = t; p.fade = Math.min(1, p.fade + dt * 5);
       if (best >= C.openTurns) {
         p.state = 'open'; p.t0 = t; p.scene = (p.scene + 1) % 3; p.grab = 0; drawer.circ.reset();
-        portalBurst(900, p.R * .7, .2, 2.2); wave(p.cx, p.cy, p.R * 2.3, .7, .035, p.pal); flash(p.cx, p.cy, p.R * 2.4, p.pal, 2.4, .45);
+        portalBurst(900, p.R * .7, .2, 2.2); wave(p.cx, p.cy, p.R * 2.3, .7, .035, p.pal); flash(p.cx, p.cy, p.R * 2.4, p.pal, 2.4, .45); cast('Portal');
       }
     }
   }
@@ -1344,10 +1887,12 @@ function portalUpdate(t, dt) {
   if (p.state === 'forming') { gain = .9 * p.fade; arc = p.arc; rate = 520 * p.arc * p.fade; }
   else if (p.state === 'open') {
     const u = clamp((t - p.t0) / Pc.openS, 0, 1);
-    rad = p.R * lerp(.6, 1, easeOutBack(u)); alpha = sstep(0, .35, u); gain = 1.15 + 1.6 * Math.exp(-(t - p.t0) * 4); rate = 1700;
+    rad = p.R * lerp(.6, 1, easeOutBack(u)); alpha = sstep(0, .35, u); gain = 1.15 + 1.6 * Math.exp(-(t - p.t0) * 4) + 1.4 * Math.exp(-(t - p.kick) * 5); rate = 1700;
     // one fist held over the portal closes it (two fists are the mirror gesture, so they do not)
-    const fists = hands.filter(h => h.active && h.here && h.pose === 'FIST');
-    p.grab = fists.length === 1 && t - p.t0 > 1 && hyp(fists[0].pc[0] - p.cx, fists[0].pc[1] - p.cy) < p.R * 1.1 ? p.grab + dt : 0;
+    const fists = hands.filter(h => h.active && h.here && h.pose === 'FIST' && !h.claim);
+    const over = fists.length === 1 && t - p.t0 > 1 && hyp(fists[0].pc[0] - p.cx, fists[0].pc[1] - p.cy) < p.R * 1.1;
+    if (over) fists[0].claim = 'portal';                                 // that fist is closing the portal, not gathering a charge
+    p.grab = over ? p.grab + dt : 0;
     if (p.grab > Pc.grabS) { p.state = 'closing'; p.t0 = t; }
   } else {
     const u = clamp((t - p.t0) / Pc.closeS, 0, 1);
@@ -1368,22 +1913,29 @@ function portalUpdate(t, dt) {
   return p.state === 'forming' ? .45 * p.fade : 1;
 }
 
-/* ── Tether: pinch with both hands ── */
+/* ── Tether: pinch with both hands. If one hand lets go, the cord stays with the other as a whip ── */
 const tether = { on: false, k: 0, lost: 0, A: [0, 0], B: [0, 0], pw: 100, pal: 0, jag: [new Float32Array(32), new Float32Array(32)], jagT: 0, em: {}, pts: new Float32Array(96) };
 function tetherUpdate(t, dt) {
-  const Tt = tether, [a, b] = hands, both = a.active && b.active && a.here && b.here && a.pose === 'PINCH' && b.pose === 'PINCH';
+  const Tt = tether, [a, b] = hands;
+  const pa = a.active && a.here && !a.claim && a.pose === 'PINCH', pb = b.active && b.here && !b.claim && b.pose === 'PINCH', both = pa && pb;
   if (!Tt.on) {
-    if (!(both && t - a.poseT > .1 && t - b.poseT > .1)) return 0;
+    if (!(both && !whip.on && t - a.poseT > .1 && t - b.poseT > .1)) return 0;
     Object.assign(Tt, { on: true, k: 0, lost: 0, pal: App.theme });
-    flash(a.ppin[0], a.ppin[1], a.pw, Tt.pal, 1.6); flash(b.ppin[0], b.ppin[1], b.pw, Tt.pal, 1.6);
+    flash(a.ppin[0], a.ppin[1], a.pw, Tt.pal, 1.6); flash(b.ppin[0], b.ppin[1], b.pw, Tt.pal, 1.6); cast('Tether');
   }
-  if (both) { Tt.lost = 0; Tt.A = a.ppin.slice(); Tt.B = b.ppin.slice(); Tt.pw = (a.pw + b.pw) / 2; }
+  if (pa) Tt.A = a.ppin.slice();                                         // an end that is still held follows its hand
+  if (pb) Tt.B = b.ppin.slice();
+  if (both) { Tt.lost = 0; Tt.pw = (a.pw + b.pw) / 2; }
   const [ax, ay] = Tt.A, [bx, by] = Tt.B, dx = bx - ax, dy = by - ay, len = hyp(dx, dy) || 1, nx = -dy / len, ny = dx / len, sc = Tt.pw / 100;
-  if (!both && (Tt.lost += dt) > CFG.tether.graceS) {                    // let go: the cord snaps into sparks
+  if (!both && (Tt.lost += dt) > CFG.tether.graceS) {
+    Tt.on = false;
+    if (pa !== pb) { whipStart(pa ? a : b, t); return .6; }              // one hand still holds it: the cord becomes a whip
+    // both let go: the cord snaps into sparks
     for (let i = 0; i < 520 * P.q; i++) { const u = Math.random(), s = rnd(-1, 1) * rnd(100, 700) * sc, al = (u - .5) * rnd(0, 500) * sc; spark(ax + dx * u, ay + dy * u, nx * s + dx / len * al, ny * s + dy / len * al, rnd(.3, 1.1), rnd(1, 2.4), 2, rnd(150, 500), Tt.pal, .03); }
     flash(ax, ay, Tt.pw * 1.6, Tt.pal, 2); flash(bx, by, Tt.pw * 1.6, Tt.pal, 2); wave((ax + bx) / 2, (ay + by) / 2, len * .7, .5, .025, Tt.pal, 0);
-    Tt.on = false; return 0;
+    return 0;
   }
+  a.claim = b.claim = 'tether';
   Tt.k = Math.min(1, Tt.k + dt * 5);
   const N = 48, slack = clamp(1 - len / (Tt.pw * 6), 0, 1), sag = slack * Tt.pw * 1.3, taut = 1 - slack, pts = Tt.pts;
   if (t - Tt.jagT > .05) { Tt.jagT = t; for (const Jg of Tt.jag) { let v = 0; for (let i = 0; i < 32; i++) { v = v * .55 + Math.random() - .5; Jg[i] = v; } } }
@@ -1400,15 +1952,83 @@ function tetherUpdate(t, dt) {
   Tt.jag.forEach((jag, j) => { const fl = (.45 + .7 * Math.random()) * Tt.k; build(wob * 1.6, jag, 2 + j * 3); ribbon(pts, N, () => 1.3 * sc, () => fl, Tt.pal); });
   const hot = pcol(Tt.pal, 0);
   sprite(ax, ay, Tt.pw * .8, 1, hot, 1.6 * Tt.k, t * 2); sprite(bx, by, Tt.pw * .8, 1, hot, 1.6 * Tt.k, -t * 2);
-  for (let i = emitCount(Tt.em, 160 + 520 * taut, dt); i > 0; i--) { const u = Math.random(), a = rnd(TAU), v = rnd(20, 180) * sc; spark(ax + dx * u, ay + dy * u - sag * 4 * u * (1 - u), Math.cos(a) * v, Math.sin(a) * v, rnd(.25, .8), rnd(.9, 1.9), 2, rnd(80, 320), Tt.pal, .022, rnd(dt)); }
+  for (let i = emitCount(Tt.em, 160 + 520 * taut, dt); i > 0; i--) { const u = Math.random(), a2 = rnd(TAU), v = rnd(20, 180) * sc; spark(ax + dx * u, ay + dy * u - sag * 4 * u * (1 - u), Math.cos(a2) * v, Math.sin(a2) * v, rnd(.25, .8), rnd(.9, 1.9), 2, rnd(80, 320), Tt.pal, .022, rnd(dt)); }
   return .8 * Tt.k;
+}
+
+/* ── Whip: a rope of light on one pinching hand. A flick sends a wave down it, and the tip cracks ── */
+const whip = { on: false, hand: 0, n: CFG.whip.nodes, x: null, y: null, px: null, py: null, im: null, pts: null, seg: 10, segT: 10, sdt: 1 / 240, acc: 0, lost: 0, both: 0, pal: 0, crackT: -9, tipV: 0, flick: 0, em: {} };
+for (const k of ['x', 'y', 'px', 'py', 'im']) whip[k] = new Float32Array(whip.n);
+for (let i = 1; i < whip.n; i++) whip.im[i] = 1 / lerp(1, .15, i / (whip.n - 1));       // inverse mass: it tapers, so a wave speeds up toward the tip. Link 0 is the hand
+whip.pts = new Float32Array(whip.n * 2);
+function whipStart(h, t) {
+  const W = whip, n = W.n, o = hands[1 - h.id], near = h.id === 0 ? tether.A : tether.B, far = h.id === 0 ? tether.B : tether.A, len = hyp(far[0] - near[0], far[1] - near[1]);
+  for (let i = 0; i < n; i++) {
+    const u = i / (n - 1); W.x[i] = lerp(near[0], far[0], u); W.y[i] = lerp(near[1], far[1], u);
+    W.px[i] = W.x[i] - o.vel[0] * u / 240; W.py[i] = W.y[i] - o.vel[1] * u / 240;        // the freed end keeps the speed of the hand that let go
+  }
+  Object.assign(W, { on: true, hand: h.id, seg: len / (n - 1), segT: clamp(len, 3 * h.pw, CFG.whip.lenPw * h.pw) / (n - 1), acc: 0, lost: 0, both: 0, pal: tether.pal, crackT: t + .5, tipV: 0, flick: 0 });     // no crack while it is still recoiling
+  flash(far[0], far[1], h.pw * 1.6, W.pal, 2); cast('Whip');
+}
+function whipUpdate(t, dt) {
+  const W = whip; if (!W.on) return 0;
+  const C = CFG.whip, h = hands[W.hand], o = hands[1 - W.hand], n = W.n, held = h.active && h.here && h.pose === 'PINCH', sc = h.pw / 100;
+  W.lost = held ? 0 : W.lost + dt;
+  W.both = held && o.active && o.here && o.pose === 'PINCH' ? W.both + dt : 0;       // the other hand takes hold again: it is a tether once more
+  if (W.lost > C.graceS || !h.active || W.both > .15) {
+    if (W.both <= .15) for (let i = 0; i < 300 * P.q; i++) { const j = (Math.random() * n) | 0, a = rnd(TAU), v = rnd(20, 260); spark(W.x[j], W.y[j], Math.cos(a) * v, Math.sin(a) * v, rnd(.3, 1), rnd(1, 2.2), 2, rnd(100, 420), W.pal, .03); }
+    W.on = false; return 0;
+  }
+  h.claim = 'whip';
+  W.seg += (W.segT - W.seg) * (1 - Math.exp(-dt * 6));                   // a long cord draws in to whip length
+  W.flick = Math.max(W.flick * Math.exp(-dt / .3), held ? h.speed : 0);     // has the hand flicked lately?
+  // Verlet rope, pinned to the pinch. It advances in fixed small steps whatever the frame rate, so it behaves the same
+  // on every machine and a fast flick stays stable; the taper gives it a whip's snap.
+  W.acc = Math.min(W.acc + dt, .05);
+  const sdt = 1 / 240, steps = Math.floor(W.acc / sdt), g = -h.pw * 7 * sdt * sdt, damp = Math.exp(-sdt * 1.6);
+  const hx0 = W.x[0], hy0 = W.y[0], hx1 = held ? h.ppin[0] : hx0, hy1 = held ? h.ppin[1] : hy0;
+  let tip = W.tipV * h.pw * Math.exp(-dt * 30);             // (a frame with no step keeps a fading reading)
+  W.acc -= steps * sdt;
+  for (let s = 1; s <= steps; s++) {
+    W.x[0] = lerp(hx0, hx1, s / steps); W.y[0] = lerp(hy0, hy1, s / steps);
+    for (let i = 1; i < n; i++) { const vx = (W.x[i] - W.px[i]) * damp, vy = (W.y[i] - W.py[i]) * damp; W.px[i] = W.x[i]; W.py[i] = W.y[i]; W.x[i] += vx; W.y[i] += vy + g; }
+    for (let it = 0; it < 6; it++) for (let i = 1; i < n; i++) {
+      const ex = W.x[i] - W.x[i - 1], ey = W.y[i] - W.y[i - 1], d = hyp(ex, ey) || 1e-6, wa = W.im[i - 1], wb = W.im[i], e = (d - W.seg) / d / (wa + wb);
+      W.x[i - 1] += ex * e * wa; W.y[i - 1] += ey * e * wa; W.x[i] -= ex * e * wb; W.y[i] -= ey * e * wb;
+    }
+    tip = Math.max(tip, hyp(W.x[n - 1] - W.px[n - 1], W.y[n - 1] - W.py[n - 1]) / sdt);
+  }
+  W.sdt = sdt; W.tipV = tip / h.pw;
+  const tx = W.x[n - 1], ty = W.y[n - 1];
+  if (W.tipV > C.crackPw && W.flick > C.flickPw && t - W.crackT > C.coolS) {      // a flick, and the tip outran the hand: crack
+    W.crackT = t; const vx = tx - W.px[n - 1], vy = ty - W.py[n - 1], vl = hyp(vx, vy) || 1;
+    for (let i = 0; i < 420 * P.q; i++) { const a = rnd(TAU), v = rnd(60, 700) * sc, k = rnd(0, 500) * sc; spark(tx, ty, Math.cos(a) * v + vx / vl * k, Math.sin(a) * v + vy / vl * k, rnd(.25, .9), rnd(1, 2.6), rnd(2, 3.5), rnd(100, 400), W.pal, .04); }
+    flash(tx, ty, h.pw * 3.2, W.pal, 2.6, .25); wave(tx, ty, h.pw * 4, .4, .035, W.pal); shake(.3);
+    for (let j = 0; j < 3; j++) { const a = rnd(TAU), r = h.pw * rnd(1.2, 2.4); zap(tx, ty, tx + Math.cos(a) * r, ty + Math.sin(a) * r, r * .12, W.pal); }
+    cast('Whip crack');
+  }
+  const pts = W.pts, kt = Math.floor(t * 20);
+  for (let i = 0; i < n; i++) { pts[i * 2] = W.x[i]; pts[i * 2 + 1] = W.y[i]; }
+  ribbon(pts, n, i => (3.2 - 2.1 * i / (n - 1)) * sc, i => 1 + 1.4 * i / (n - 1), W.pal);
+  for (let i = 1; i < n - 1; i++) {                                       // a thinner strand crackles round it
+    const ex = W.x[i + 1] - W.x[i - 1], ey = W.y[i + 1] - W.y[i - 1], l = hyp(ex, ey) || 1, off = (hash1(i, kt) - .5) * 9 * sc;
+    pts[i * 2] -= ey / l * off; pts[i * 2 + 1] += ex / l * off;
+  }
+  const fl = .4 + .5 * Math.random(); ribbon(pts, n, () => 1.1 * sc, () => fl, W.pal);
+  const hot = pcol(W.pal, 0);
+  sprite(W.x[0], W.y[0], h.pw * .7, 1, hot, 1.4, t * 2); sprite(tx, ty, h.pw * (.5 + Math.min(W.tipV, 60) * .012), 1, hot, 1.2, -t * 3);
+  for (let i = emitCount(W.em, 140 + Math.min(W.tipV, 80) * 10, dt); i > 0; i--) {
+    const j = 1 + ((Math.random() * (n - 1)) | 0), a = rnd(TAU), v = rnd(20, 160) * sc;
+    spark(W.x[j], W.y[j], Math.cos(a) * v + (W.x[j] - W.px[j]) / sdt * .25, Math.sin(a) * v + (W.y[j] - W.py[j]) / sdt * .25, rnd(.25, .8), rnd(.9, 1.9), 2, rnd(80, 320), W.pal, .022, rnd(dt));
+  }
+  return .7;
 }
 
 /* ── Mirror: two fists pulled apart fold and shatter the camera image ── */
 const mirror = { m: [0], v: [0], cx: .5, cy: .5, a: 0, was: false, armed: false };
 function mirrorUpdate(t, dt) {
   const M = mirror, C = CFG.mirror, [a, b] = hands;
-  const both = a.active && b.active && a.here && b.here && a.pose === 'FIST' && b.pose === 'FIST' && t - a.poseT > .2 && t - b.poseT > .2;
+  const both = a.active && b.active && a.here && b.here && !a.claim && !b.claim && a.pose === 'FIST' && b.pose === 'FIST' && t - a.poseT > .2 && t - b.poseT > .2;
   let goal = 0;
   if (!both) M.armed = false;
   else {
@@ -1416,6 +2036,7 @@ function mirrorUpdate(t, dt) {
     if (sep < C.armPw) M.armed = true;                   // two fists far apart are just two fists (that is how shields get dismissed)
   }
   if (both && M.armed) {
+    a.claim = b.claim = 'mirror';                        // these fists are not gathering a charge
     goal = clamp((hyp(a.pc[0] - b.pc[0], a.pc[1] - b.pc[1]) / ((a.pw + b.pw) / 2) - C.startPw) / (C.fullPw - C.startPw), 0, 1);
     const L = a.pc[0] < b.pc[0] ? a : b, Rh = L === a ? b : a, k = 1 - Math.exp(-dt * 8);
     M.cx += (.5 + (a.pc[0] + b.pc[0]) / 2 / R.W - M.cx) * k; M.cy += (.5 + (a.pc[1] + b.pc[1]) / 2 / R.H - M.cy) * k;
@@ -1423,21 +2044,151 @@ function mirrorUpdate(t, dt) {
   }
   springV(M.m, M.v, [goal], both ? 9 : 4.5, dt);
   const m = clamp(M.m[0], 0, 1), up = m > .04;
-  if (up && !M.was) { const x = (M.cx - .5) * R.W, y = (M.cy - .5) * R.H; wave(x, y, R.H * .9, .8, .04, 3, .5); flash(x, y, R.H * .5, 3, 1.6, .5); }
+  if (up && !M.was) { const x = (M.cx - .5) * R.W, y = (M.cy - .5) * R.H; wave(x, y, R.H * .9, .8, .04, 3, .5); flash(x, y, R.H * .5, 3, 1.6, .5); cast('Mirror'); }
   M.was = up;
   R.mirror[0] = m < .003 ? 0 : m; R.mirror[1] = M.cx; R.mirror[2] = M.cy; R.mirror[3] = M.a;
   return m * .9;
 }
 
+/* ── Orb: palms facing each other hold a ball of light. Clap and it goes nova; sweep both hands and it flies ── */
+const orb = { on: false, t0: 0, c: 0, k: 0, armT: 0, lost: 0, thr: 0, cool: 0, pos: [0, 0], vel: [0, 0], rad: [40], radV: [0], pw: 100, sep: 3, pal: 0, seed: 0, em: {} };
+function nova(x, y, pw, p, pal) {
+  const sc = pw / 100;
+  for (let i = 0; i < (1400 + 2200 * p) * P.q; i++) { const a = rnd(TAU), v = Math.pow(Math.random(), .6) * (900 + 1300 * p) * sc; spark(x, y, Math.cos(a) * v, Math.sin(a) * v, rnd(.5, 1.8), rnd(1.2, 3), rnd(1, 2.4), rnd(0, 200), pal, .04); }
+  wave(x, y, R.H * 1.5, .9, .07, pal); wave(x, y, R.H * .9, .6, .05, pal); wave(x, y, R.H * .5, 1.2, .03, pal, .6);
+  flash(x, y, pw * (7 + 5 * p), pal, 4, .55); flash(x, y, R.H * 1.4, pal, .3 + .35 * p, .35, 0);
+  ringFx(x, y, pw, pw * (5 + 4 * p), .9, 5, pal, 1.2); ringFx(x, y, pw * .6, pw * (3 + 2 * p), .7, 4, pal, 1, -1); shake(1);
+}
+function orbUpdate(t, dt) {
+  const C = CFG.orb, O = orb, [a, b] = hands, D = duo;
+  const open2 = D.ok && [a, b].every(h => h.mean4 < (O.on ? .6 : .45) && !h.pinched && !h.claim);      // open hands to start it; anything short of a fist keeps it
+  const pose2 = open2 && D.face > (O.on ? C.faceExit : C.face) && D.sep < C.maxPw * (O.on ? 1.3 : 1) && (O.on || D.sep > C.minPw);
+  if (!O.on) {
+    O.armT = t > O.cool && pose2 && seal.state === 'off' && shields.every(S => S.state === 'off' || S.state === 'dying') ? O.armT + dt : 0;
+    if (O.armT < C.armS) return 0;
+    Object.assign(O, { on: true, t0: t, c: 0, k: 0, armT: 0, lost: 0, thr: 0, pos: [D.mx, D.my], vel: [0, 0], rad: [D.pw * .3], radV: [0], pw: D.pw, sep: D.sep, pal: App.theme, seed: rnd(10) });
+    flash(D.mx, D.my, D.pw * 2, O.pal, 1.2, .3); cast('Orb');
+  }
+  O.lost = pose2 ? 0 : O.lost + dt;
+  if (pose2) { O.pw = D.pw; O.sep = D.sep; }
+  const x = O.pos[0], y = O.pos[1], pal = O.pal, B = CFG.bolt;
+  const done = () => { O.on = false; O.cool = t + .8; for (const S of shields) S.cool = t + 1; };        // a pause before another orb, and before the hands can shield
+  // clap: the hands close on it. Trackers often lose a hand as the two touch, so a fast approach that ends in a dropout counts too
+  if (D.ok ? D.sep < C.clapPw || (D.sep < C.clapPw * 1.7 && D.close > 7) : O.lost > .08 && O.sep < C.clapPw * 2 && D.close > 3) {
+    nova(x, y, O.pw, .4 + .6 * O.c, pal); cast('Nova'); done(); return 1;
+  }
+  // both hands sweeping the same way: it leaves as a comet
+  const vm = hyp(D.vx, D.vy), al = D.ok ? (a.vel[0] * b.vel[0] + a.vel[1] * b.vel[1]) / ((hyp(a.vel[0], a.vel[1]) * hyp(b.vel[0], b.vel[1])) || 1) : 0;
+  O.thr = D.ok && O.c > .25 && vm > C.throwPw * O.pw && al > .6 ? O.thr + dt : 0;
+  if (O.thr > .06) {
+    castBolt(x, y, D.vx / vm, D.vy / vm, clamp(vm * 1.2, B.speedMin * R.H, B.speedMax * R.H), Math.max(O.rad[0], O.pw * .5) * 1.1, pal, true);
+    flash(x, y, O.pw * 4, pal, 2.2, .35); wave(x, y, O.pw * 5, .5, .035, pal); shake(.4); cast('Comet'); done(); return 1;
+  }
+  if (O.lost > C.graceS) {                                               // hands turned away or parted: it disperses
+    for (let i = 0; i < 260 * O.c * P.q; i++) { const an = rnd(TAU), v = rnd(20, 200); spark(x, y, Math.cos(an) * v, Math.sin(an) * v, rnd(.4, 1.2), rnd(.9, 2), 1.6, rnd(-80, 80), pal, .02); }
+    O.on = false; return 0;
+  }
+  a.claim = b.claim = 'orb';
+  O.c = Math.min(1, O.c + dt / C.chargeS); O.k = Math.min(1, O.k + dt * 4);
+  springV(O.pos, O.vel, [D.mx, D.my], 26, dt); springV(O.rad, O.radV, [O.pw * clamp(.3 * O.sep, .32, 1.5) * (.55 + .45 * O.c)], 12, dt);
+  const rad = O.rad[0], c = O.c, k = O.k;
+  DL.orbs.push({ x, y, size: rad * 1.75, pal, gain: (.7 + .6 * c) * k, seed: O.seed, charge: c });
+  distort(x, y, rad * 2.6, 2, .006 * k); sprite(x, y, rad * 5, 0, pcol(pal, 1), .12 * k);
+  for (const h of [a, b]) if (h.active && h.here) {                      // arcs leap between the fingertips and the ball
+    const ox = h.pc[0] - h.c[0], oy = h.pc[1] - h.c[1];
+    for (let j = 0; j < 2; j++) {
+      const f = [4, 8, 12, 16, 20][Math.floor(t * 9 + h.id * 2.5 + j * 2) % 5], fx = h.J[f][0] + ox, fy = h.J[f][1] + oy, dd = hyp(fx - x, fy - y) || 1;
+      arc(fx, fy, x + (fx - x) / dd * rad * .9, y + (fy - y) / dd * rad * .9, dd * .09, 1.1, (.5 + .7 * c) * k, pal, h.id * 31 + j * 7);
+    }
+  }
+  for (let i = emitCount(O.em, (160 + 420 * c) * k, dt); i > 0; i--) {    // sparks spiral in
+    const an = rnd(TAU), r = rad * rnd(1.6, 3), ca = Math.cos(an), sa = Math.sin(an), sp = r / rnd(.3, .5);
+    spark(x + ca * r, y + sa * r, -ca * sp - sa * sp * .8, -sa * sp + ca * sp * .8, r / sp * .9, rnd(.9, 1.9), .4, 0, pal, .03, rnd(dt));
+  }
+  return .5 + .4 * c;
+}
+
+/* ── Time: index and little finger up stops time. Turning that hand like a dial winds it back; relaxing lets it run on ──
+   Stopping means the magic clock stops (sparks hang, sigils freeze) and the picture holds on a stored frame. Winding back
+   moves the magic clock and the stored frames together. The caster's hands sit in bubbles of live picture. */
+const chrono = { state: 'off', hand: 0, k: 0, off: [0], offV: [0], goal: 0, roll0: 0, lost: 0, sp: 0, seed: 0, said: false, bk: [0, 0], em: {} };
+function chronoUpdate(t, dt) {
+  const C = CFG.time, Z = chrono;
+  if (Z.state === 'off') {
+    const hh = hands.find(q => q.active && q.here && q.pose === 'HORNS' && t - q.poseT > C.armS);
+    if (!hh) return 0;
+    Object.assign(Z, { state: 'hold', hand: hh.id, goal: 0, roll0: hh.roll, lost: 0, sp: 0, seed: rnd(10), said: false }); Z.off[0] = Z.offV[0] = 0; Z.bk[1] = 0;
+    histRecord(t, true);                                                 // the frame that time stops on
+    P.live = true;
+    wave(hh.pc[0], hh.pc[1], R.H * 1.3, 1, .05, TIME_PAL, .7); flash(hh.pc[0], hh.pc[1], hh.pw * 5, TIME_PAL, 1.8, .5); ringFx(hh.pc[0], hh.pc[1], hh.pw * 1.5, hh.pw * 6, .9, 6, TIME_PAL, 1, -1);
+    P.live = false; cast('Time Stop');
+  }
+  const h = hands[Z.hand], o = hands[1 - Z.hand], prev = Z.off[0];
+  if (Z.state === 'hold') {
+    const ok = h.active && h.here && h.pose === 'HORNS';
+    Z.lost = ok ? 0 : Z.lost + dt;
+    if (Z.lost > C.graceS || !h.active) Z.state = 'release';
+    else {
+      h.claim = 'time';
+      if (ok) Z.goal = C.maxS * clamp((Math.abs(h.roll - Z.roll0) - C.deadRad) / (C.fullRad - C.deadRad), 0, 1);      // the dial: how far the hand has turned
+      springV(Z.off, Z.offV, [Z.goal], 9, dt); Z.off[0] = clamp(Z.off[0], 0, C.maxS);
+      Z.k = Math.min(1, Z.k + dt * 5);
+      if (!Z.said && Z.off[0] > .35) { Z.said = true; cast('Rewind'); }
+    }
+  }
+  if (Z.state === 'release') {                                           // run forward to the present, then let time go
+    Z.offV[0] = 0; Z.off[0] = Math.max(0, Z.off[0] - dt * Math.max(2.5, Z.off[0] * 7));
+    if (Z.off[0] <= 0 && (Z.k -= dt * 3.5) <= 0) { Z.k = 0; Z.state = 'off'; T.flow = 1; R.tm[0] = R.tw[0] = R.tw[1] = R.tw[2] = 0; R.bub.fill(0); return 0; }
+  }
+  const k = Z.k; T.flow = 1 - k;
+  Z.sp += ((Z.off[0] - prev) / dt - Z.sp) * (1 - Math.exp(-dt / .1));     // how fast time is being wound, seconds per second
+  // which two stored frames to blend
+  const last = Math.max(0, hist.count - 1), f = Math.min(Z.off[0] * C.rate, last), fi = Math.floor(f), at = j => ((hist.head - j) % hist.n + hist.n) % hist.n;
+  R.tm[0] = hist.ok ? k : 0; R.tm[1] = at(fi); R.tm[2] = at(Math.min(fi + 1, last)); R.tm[3] = f - fi;
+  R.tw[0] = clamp(Z.sp, -8, 8) * .03 * k; R.tw[1] = Math.min(Math.abs(Z.sp), 8) * .004 * k; R.tw[2] = k;
+  // live bubbles: always round the casting hand, and round the other one while it is busy with a spell of its own
+  const busy = o.active && o.here && (shields[o.id].state === 'on' || charges[o.id].on || o.pointing || (whip.on && whip.hand === o.id));
+  Z.bk[0] = h.active ? k : 0; Z.bk[1] += ((busy ? k : 0) - Z.bk[1]) * (1 - Math.exp(-dt * 6));
+  [h, o].forEach((q, i) => { R.bub[i * 4] = (q.pc[0] + q.up[0] * q.pw * .45) / R.H; R.bub[i * 4 + 1] = (q.pc[1] + q.up[1] * q.pw * .45) / R.H; R.bub[i * 4 + 2] = q.pw * 2.4 / R.H; R.bub[i * 4 + 3] = Z.bk[i]; });
+  const x = h.pc[0], y = h.pc[1], pw = h.pw, bx = x + h.up[0] * pw * .45, by = y + h.up[1] * pw * .45;
+  // the dial, facing the viewer: its arc fills as time winds back
+  DL.sigils.push(Object.assign({ x, y, rad: pw * 2.5, dissolve: 0, pulse: 0, seed: Z.seed, pal: TIME_PAL, gain: .9 * k, aux: Z.off[0] / C.maxS,
+    lay: [[6, 0, 0, k, 1, 1], [4, 0, t * .08 - Z.off[0] * 1.6, k, -1, 1.2]] }, FLAT));
+  // three bands round the forearm, tipped toward the viewer so they read as rings
+  let n = v3.norm([h.up[0], h.up[1], h.up[2] + .6]); if (n[2] < 0) n = v3.mul(n, -1);
+  let ri = v3.sub(h.right, v3.mul(n, v3.dot(h.right, n))); if (v3.len(ri) < .2) ri = v3.cross(n, [0, 1, 0]); ri = v3.norm(ri);
+  const u2 = v3.cross(n, ri), ox = h.pc[0] - h.c[0], oy = h.pc[1] - h.c[1];
+  for (let j = 0; j < 3; j++) {
+    const dd = (.45 + .62 * j) * pw;
+    DL.sigils.push({ x: h.J[0][0] + ox - h.up[0] * dd, y: h.J[0][1] + oy - h.up[1] * dd, right: ri, up: u2, normal: n, rad: pw * (.68 + .1 * j), dissolve: 0, pulse: 0, seed: Z.seed + j * 3, pal: TIME_PAL, gain: 1.5 * k, back: 1,
+      lay: [[7, 0, (j & 1 ? -1 : 1) * (t * 1.2 - Z.off[0] * 3) + j * 2, k, 1, 1]] });
+  }
+  P.live = true;                                                         // embers circle the dial in real time while everything else hangs
+  for (let i = emitCount(Z.em, 110 * k, dt); i > 0; i--) {
+    const a = rnd(TAU), r = pw * 2.5 * rnd(.86, 1.24), v = pw * rnd(.6, 1.6) * (Math.random() < .5 ? 1 : -1);
+    spark(x + Math.cos(a) * r, y + Math.sin(a) * r, -Math.sin(a) * v, Math.cos(a) * v, rnd(.5, 1.3), rnd(.8, 1.7), .6, 0, TIME_PAL, .02, rnd(dt));
+  }
+  P.live = false;
+  sprite(x, y, pw * 4.5, 0, pcol(TIME_PAL, 1), .1 * k); sprite(bx, by, pw * 3, 2, pcol(TIME_PAL, 1), .3 * k, .8); distort(bx, by, pw * 2.7, 2, .003 * k);
+  return .75 * k;
+}
+
 function clearSpells() {
-  for (const S of shields) S.state = 'off';
-  portal.state = 'none'; tether.on = false; mirror.m[0] = mirror.v[0] = 0; mirror.was = mirror.armed = false; R.mirror[0] = 0; waves.length = flashes.length = 0;
+  for (const S of shields) { S.state = 'off'; S.ghost = false; S.cool = 0; }
+  for (const ch of charges) { ch.on = false; ch.c = 0; }
+  seal.state = 'off'; portal.state = 'none'; tether.on = whip.on = orb.on = rift.on = false; bolts.length = 0;
+  mirror.m[0] = mirror.v[0] = 0; mirror.was = mirror.armed = false; R.mirror[0] = 0;
+  chrono.state = 'off'; chrono.k = chrono.off[0] = 0; T.flow = 1; R.tm[0] = R.tw[0] = R.tw[1] = R.tw[2] = R.cutK[0] = R.shake = 0; R.bub.fill(0);
+  waves.length = flashes.length = rings.length = zaps.length = 0;
 }
 function updateSpells(t, dt) {
-  let magic = 0;
-  hands.forEach((h, i) => { magic = Math.max(magic, shieldUpdate(shields[i], h, t, dt), penUpdate(h, t, dt)); });
-  magic = Math.max(magic, portalUpdate(t, dt), tetherUpdate(t, dt), mirrorUpdate(t, dt));
-  stepWaves(); stepFlashes();
+  for (const h of hands) h.claim = '';
+  duoUpdate(dt);
+  // order matters: the time spell and the two-hand spells claim hands before the one-hand spells look at them
+  let magic = Math.max(chronoUpdate(t, dt), mirrorUpdate(t, dt), tetherUpdate(t, dt), whipUpdate(t, dt), orbUpdate(t, dt), sealUpdate(t, dt), portalUpdate(t, dt));
+  hands.forEach((h, i) => { magic = Math.max(magic, shieldUpdate(shields[i], h, t, dt), chargeUpdate(charges[i], h, t, dt), penUpdate(h, t, dt)); });
+  magic = Math.max(magic, boltsUpdate(t, dt), riftUpdate(t, dt));
+  stepWaves(); stepFlashes(); stepRings(); stepZaps();
   R.magic += (magic - R.magic) * (1 - Math.exp(-dt * (magic > R.magic ? 5 : 1.6)));
 }
 
@@ -1451,27 +2202,57 @@ function quality(ms) {                      // step resolution and spark counts 
 }
 function frame(t) {
   const dt = clamp(t - T.now, 1e-3, .05); T.now = t;
+  T.base += dt * T.flow; T.fx = T.base - chrono.off[0];      // the magic clock, which the time spell stops and winds back
+  R.shake *= Math.exp(-dt * 7);
   resize();
-  if (App.mode === 'demo') { const dets = demoStep(t, dt); paintDemo(dets); uploadFeed(demo.cv, 1280, 720); ingest(dets, t); }
-  else if (App.mode === 'camera' && feed.dirty) { uploadFeed(video, video.videoWidth, video.videoHeight); feed.dirty = false; }
-  predictHands(t); updateSpells(t, dt); render(t);
+  const still = chrono.k > .5 && !hist.ok;                   // no frame history on this device: stopped time just holds the last picture
+  if (App.mode === 'demo') { const dets = demoStep(t, dt); paintDemo(dets); if (!still) uploadFeed(demo.cv, 1280, 720); ingest(dets, t); }
+  else if (App.mode === 'camera' && feed.dirty) { if (!still) uploadFeed(video, video.videoWidth, video.videoHeight); feed.dirty = false; }
+  if (T.flow > .5) histRecord(t, false);
+  predictHands(t); updateSpells(t, dt); render(t, T.fx);
   if (App.debug) drawDebug(t);
   hud(t);
 }
+// One bad frame should not end the session: drop every spell and carry on. Give up only if it keeps happening.
+let faults = 0, faultT = -99;
 function loop(ms) {
   quality(ms);
-  try { frame(clock()); } catch (e) { console.error(e); say('Something broke while drawing: ' + e.message, true); return; }
+  try { frame(clock()); } catch (e) {
+    console.error(e);
+    const now = clock(); faults = now - faultT < 5 ? faults + 1 : 1; faultT = now;
+    try { clearSpells(); resetHands(); resetDraw(); } catch (_) { /* nothing more to try */ }
+    if (faults >= 4) { say('Something keeps breaking while drawing: ' + e.message, true); return; }
+  }
   requestAnimationFrame(loop);
 }
 
 /* UI */
-const chips = {}; document.querySelectorAll('.chip').forEach(c => { chips[c.dataset.spell] = c; });
-let note = '', noteT = -99, hudT = -1;
+let note = '', noteT = -99, hudT = -1, hintKey = '';
 function say(m, sticky) { $('cardMsg').textContent = m; note = m; noteT = sticky ? clock() + 4 : clock(); }
+function caption(name) { const el = $('cast'); el.textContent = name; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }   // reading offsetWidth restarts the fade
+// What can be done from here, as [gesture, result]. The dock shows this instead of a fixed list, which is how the combos get found.
+function hints() {
+  if (chrono.state !== 'off') return [['Turn that hand like a dial', 'wind time back'], ['Relax the hand', 'time runs on']];
+  if (orb.on) return [['Clap', 'Nova'], ['Sweep both hands one way', 'throw it']];
+  if (seal.state === 'on') return [['Pull apart', 'it grows'], ['Turn like a wheel', 'it turns'], ['Push', 'Shockwave'], ['Fist', 'shatter']];
+  if (whip.on) return [['Flick', 'crack the whip'], ['Open the hand', 'drop it']];
+  if (tether.on) return [['Let one hand go', 'Whip'], ['Let both go', 'snap']];
+  if (mirror.m[0] > .05) return [['Pull further apart', 'more shards'], ['Open your hands', 'the room returns']];
+  if (charges.some(c => c.on)) return [['Open your hand', 'Blast'], ['Throw, then open', 'Bolt']];
+  const up = shields.filter(S => S.state === 'on').length;
+  if (up === 2) return [['Bring the shields together', 'Great Seal'], ['Fist', 'shatter']];
+  if (up === 1) return [['Push toward the camera', 'Pulse'], ['Fist', 'shatter'], ['Raise the other palm, bring them together', 'Great Seal']];
+  if (portal.state === 'open') return [['Fist held over it', 'close'], ['Fast straight stroke across it', 'cut it shut'], ['Throw a bolt at it', 'swallowed']];
+  if (hands.some(h => h.active && h.here && h.pointing)) return [['Circle twice', 'Portal'], ['One fast straight stroke', 'Rift']];
+  return [['Open palm', 'Shield'], ['Point and circle', 'Portal'], ['Hold a fist, then open', 'Blast'], ['Palms facing each other', 'Orb'], ['Index and little finger up', 'Time Stop']];
+}
 function hud(t) {
   if (t - hudT < .2) return; hudT = t;
-  const on = { shield: shields.some(S => S.state !== 'off'), portal: portal.state !== 'none', tether: tether.on, mirror: mirror.m[0] > .05, dispel: hands.some(h => h.active && h.here && h.pose === 'FIST') };
-  for (const k in chips) chips[k].classList.toggle('on', on[k]);
+  const hs = hints().slice(0, R.W < 640 ? 3 : 5), key = hs.map(h => h[0]).join('|');
+  if (key !== hintKey) {
+    hintKey = key; const box = $('hints'); box.textContent = '';
+    for (const [g, r] of hs) { const s = document.createElement('span'), b = document.createElement('b'); s.className = 'chip'; b.textContent = g; s.append(b, r); box.append(s); }
+  }
   const n = hands.filter(h => h.active && h.visible).length;
   let s = App.mode === 'camera' ? (n ? 'Tracking ' + n + (n > 1 ? ' hands' : ' hand') : 'Camera on. Show a hand.') : demo.auto ? 'Demo' : 'Demo. Move the pointer to steer the hand.';
   if (note && t - noteT < 6) s = note;
@@ -1485,9 +2266,10 @@ function syncUI() {
   $('bTwo').setAttribute('aria-pressed', String(demo.two)); $('bTwo').hidden = demo.auto;
   $('bTheme').textContent = THEMES[App.theme].name; $('bDbg').setAttribute('aria-pressed', String(App.debug));
   $('overlay').style.display = App.debug ? 'block' : 'none';
+  $('book').hidden = !App.book; $('bBook').setAttribute('aria-pressed', String(App.book));
 }
 function enterStage() { App.started = true; $('card').classList.add('gone'); syncUI(); }
-function setDemoPose(p) { if (p === 'AUTO') { demo.auto = true; demo.t0 = clock(); } else { demo.auto = false; demo.pose = p; } syncUI(); }
+function setDemoPose(p) { demo.roll = 0; if (p === 'AUTO') { demo.auto = true; demo.t0 = clock(); } else { demo.auto = false; demo.pose = p; } syncUI(); }
 function drawDebug(t) {
   const c = $('overlay').getContext('2d'), W = R.W, H = R.H, X = x => W / 2 + x, Y = y => H / 2 - y;
   c.clearRect(0, 0, W, H); c.font = '12px ui-monospace,Menlo,Consolas,monospace'; c.lineWidth = 1.5; c.shadowColor = '#000'; c.shadowBlur = 3;
@@ -1501,12 +2283,13 @@ function drawDebug(t) {
     [[h.right, '#ff6464'], [h.up, '#64ff82'], [h.normal, '#64aaff']].forEach(([v, col]) => { c.strokeStyle = col; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + v[0] * L, cy - v[1] * L); c.stroke(); });
     if (h.circ.pts.length > 1) { c.strokeStyle = 'rgba(255,255,255,.5)'; c.beginPath(); h.circ.pts.forEach((p, n) => n ? c.lineTo(X(p.x), Y(p.y)) : c.moveTo(X(p.x), Y(p.y))); c.stroke(); }
     c.fillStyle = '#fff';
-    [`${h.label || '?'}  ${h.pose}  ${(t - h.poseT).toFixed(1)}s`, 'curl ' + h.curl.map(v => v.toFixed(2)).join(' '),
-      `flat ${h.flat.toFixed(2)}  pinch ${h.pinch.toFixed(2)}  palm ${h.pw.toFixed(0)}px`, `speed ${h.speed.toFixed(1)}  approach ${h.approach.toFixed(2)}  turns ${h.circ.turns.toFixed(2)}`,
+    [`${h.label || '?'}  ${h.pose}  ${(t - h.poseT).toFixed(1)}s` + (h.claim ? '  [' + h.claim + ']' : ''), 'curl ' + h.curl.map(v => v.toFixed(2)).join(' '),
+      `flat ${h.flat.toFixed(2)}  pinch ${h.pinch.toFixed(2)}  palm ${h.pw.toFixed(0)}px  roll ${(h.roll * 57.3).toFixed(0)}`, `speed ${h.speed.toFixed(1)}  approach ${h.approach.toFixed(2)}  turns ${h.circ.turns.toFixed(2)}`,
     ].forEach((s, i) => c.fillText(s, cx + h.pw, cy + i * 15));
   }
   c.fillStyle = '#fff';
-  c.fillText(`${perf.fps.toFixed(0)} fps   ${R.bw}x${R.bh}   ${HDR ? 'float' : '8-bit'} targets   ${App.mode}` + (tracker.lm ? `   tracker ${tracker.delegate} ${tracker.ms.toFixed(1)} ms` : ''), 14, H - 64);
+  c.fillText(`pair: apart ${duo.sep.toFixed(1)}  facing ${duo.face.toFixed(2)}  closing ${duo.close.toFixed(1)}   charge ${charges.map(q => q.c.toFixed(2)).join(' ')}   whip tip ${whip.on ? whip.tipV.toFixed(0) : '-'}   time ${chrono.state} -${chrono.off[0].toFixed(1)}s   last cast: ${casts.length ? casts[casts.length - 1].name : '-'}`, 14, 92);
+  c.fillText(`${perf.fps.toFixed(0)} fps   ${R.bw}x${R.bh}   ${HDR ? 'float' : '8-bit'} targets   ${hist.ok ? 'frame history' : 'no frame history'}   ${App.mode}` + (tracker.lm ? `   tracker ${tracker.delegate} ${tracker.ms.toFixed(1)} ms` : ''), 14, 76);
 }
 let rec = null;
 function toggleRecord() {
@@ -1528,31 +2311,37 @@ function toggleRecord() {
 const fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); };
 const nextTheme = () => { App.theme = (App.theme + 1) % THEMES.length; syncUI(); };
 const toggleDebug = () => { App.debug = !App.debug; syncUI(); };
+const toggleBook = () => { App.book = !App.book; syncUI(); };
 
 $('bStart').onclick = useCamera; $('bDemo').onclick = enterStage;
 $('bCam').onclick = () => App.mode === 'camera' ? stopCamera() : useCamera();
-$('bTheme').onclick = nextTheme; $('bRec').onclick = toggleRecord; $('bDbg').onclick = toggleDebug; $('bFull').onclick = fullscreen;
+$('bTheme').onclick = nextTheme; $('bRec').onclick = toggleRecord; $('bDbg').onclick = toggleDebug; $('bFull').onclick = fullscreen; $('bBook').onclick = $('bBookX').onclick = toggleBook;
 document.querySelectorAll('#sg-demoBar [data-pose]').forEach(b => { b.onclick = () => setDemoPose(b.dataset.pose); });
 $('bTwo').onclick = () => { demo.two = !demo.two; syncUI(); };
 canvas.addEventListener('pointermove', e => { demo.ptr = { x: e.clientX - R.W / 2, y: R.H / 2 - e.clientY }; });
 canvas.addEventListener('pointerdown', e => { demo.ptr = { x: e.clientX - R.W / 2, y: R.H / 2 - e.clientY }; });
+// in the hand-steered demo the wheel (or Q and E) turns the hand, which is how the time dial is tried without a camera
+canvas.addEventListener('wheel', e => { if (App.mode !== 'demo' || demo.auto) return; e.preventDefault(); demo.roll = clamp(demo.roll + e.deltaY * .002, -1.6, 1.6); }, { passive: false });
 window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase(), poses = { 1: 'OPEN', 2: 'POINT', 3: 'PINCH', 4: 'FIST', 0: 'AUTO' };
-  if (k === 'd') toggleDebug(); else if (k === 'f') fullscreen(); else if (k === 'c') nextTheme();
+  const k = e.key.toLowerCase(), poses = { 1: 'OPEN', 2: 'POINT', 3: 'PINCH', 4: 'FIST', 5: 'HORNS', 6: 'CUP', 0: 'AUTO' }, steer = App.mode === 'demo' && !demo.auto;
+  if (k === 'd') toggleDebug(); else if (k === 'f') fullscreen(); else if (k === 'c') nextTheme(); else if (k === 'b' || (k === 'escape' && App.book)) toggleBook();
   else if (App.mode === 'demo' && poses[k]) { if (!App.started) enterStage(); setDemoPose(poses[k]); }
   else if (App.mode === 'demo' && k === 't') { demo.two = !demo.two; syncUI(); }
+  else if (steer && (k === 'q' || k === 'e')) demo.roll = clamp(demo.roll + (k === 'q' ? .25 : -.25), -1.6, 1.6);
 });
 window.addEventListener('resize', resize);
 if (!window.MediaRecorder || !canvas.captureStream) $('bRec').hidden = true;
 
 resize(); syncUI();
-// Console handle: tweak sigil.CFG live, inspect sigil.hands. With ?test the clock is stepped by hand
+// Console handle: tweak sigil.CFG live, inspect sigil.hands, read sigil.casts. With ?test the clock is stepped by hand
 // (sigil.run) so frames can be rendered and read back headlessly.
 window.sigil = {
-  CFG, App, R, P, hands, shields, portal, tether, mirror, demo, tracker, ingest, clearSpells, resetHands,
+  CFG, App, R, P, T, hands, shields, seal, charges, bolts, portal, tether, whip, mirror, orb, chrono, rift, duo, casts, hist, demo, tracker, ingest, clearSpells, resetHands,
   run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { T.manual += dt; frame(T.manual); } gl.finish(); return canvas.toDataURL('image/jpeg', .92); },
   paint(dt = 1 / 30) { T.manual += dt; paintDemo(demoStep(T.manual, dt)); return demo.cv.toDataURL('image/jpeg', .92); },
+  // scenario tests: swap in another choreography for the demo hands. K builds a key, as in KEYS
+  K, script(keys, len) { demo.keys = prepKeys(keys); demo.len = len; demo.auto = true; demo.t0 = clock(); resetHands(); clearSpells(); },
   // self-test pieces: point the real tracker at the demo image instead of a camera
   loadTracker, fromMP, now: () => T.manual, feedDemo() { uploadFeed(demo.cv, 1280, 720); },
 };
