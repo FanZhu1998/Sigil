@@ -70,7 +70,7 @@ The chips at the bottom of the screen always show what you can cast from where y
 | Gesture | Spell |
 |---|---|
 | Two shields, brought together | **Great Seal.** Pull your hands apart to grow it, turn them like a wheel to turn it, push for a shockwave. A fist shatters it. |
-| Pinch with both hands | **Tether.** Let one hand go and it stays with the other as a **Whip**. Flick to crack it. |
+| Pinch with both hands: thumb and index fingertips together, the other fingers open or curled | **Tether.** A glint at a pinch shows it has registered. Let one hand go and the cord stays with the other as a **Whip**. Flick to crack it. |
 | Palms facing each other | **Orb.** Clap for a **Nova**, or sweep both hands one way to throw it as a comet. |
 | Fists together, then pull apart | **Mirror.** The room folds and shatters into shards. |
 
@@ -143,7 +143,12 @@ Tested in headless Chrome with the policy in place: the tracker loads and tracks
 
 ## Status
 
-- Every spell and combo above has been run with a jointed model hand that feeds the same gesture code the camera does, stepped frame by frame in headless Chrome with software rendering. Most are in the self-running demo. The comet throw, a bolt thrown in stopped time, closing a portal with a fist and the whip going back to a tether were run from scripted scenarios, and the bounce off the Great Seal with a bolt the test put in flight.
-- The real MediaPipe tracker has driven Shield, the Great Seal (fuse, shockwave, shatter) and Time Stop with rewind, against a drawn hand. The drawn hand's fist, pinch, pointing and edge-on poses are not detected reliably, so everything built on those is untested through the real tracker. Nothing has been tested with real hands yet, and gesture thresholds may need tuning. The tracking overlay shows the numbers to tune from.
+- Every spell and combo above has been run with a jointed model hand that feeds the same gesture code the camera does, stepped frame by frame in headless Chrome with software rendering. Most are in the self-running demo. The comet throw, a bolt thrown in stopped time, closing a portal with a fist, the whip going back to a tether, and a tether from pinches made with curled fingers were run from scripted scenarios, and the bounce off the Great Seal with a bolt the test put in flight.
+- The real MediaPipe tracker has driven Shield, the Great Seal (fuse, shockwave, shatter) and Time Stop with rewind, against a drawn hand. The drawn hand's fist, pinch, pointing and edge-on poses are not detected reliably.
+- The pinch the tether goes by was tuned on photos of real hands, run through the real tracker: the 2,062 photos of the Sign Language Digits Dataset, and the sample images and two test videos from Google's MediaPipe repositories. None of these are in this repository.
+  - A pinch with the other fingers open is now recognized in 97% of its photos (84% passed the old threshold), and one with the other fingers curled in 79% (2% before).
+  - Of 1,321 hands doing something else, one was taken for a pinch. No other pose label changed in any photo, and on both videos every frame reads as it did before.
+  - With pairs of the pinch photos moved about in front of the tracker, the tether formed for 8 of 8 open-finger pairs (6 of 8 before) and 6 of 8 curled-finger pairs (none before), and for none of 16 pairs of relaxed hands and thumbs-up.
+- The page has been tried with a live webcam, which is where the weak tether showed up. The changes made for it have been checked against those photos and videos only, not yet live, so thresholds may still need tuning. The tracking overlay shows the numbers to tune from; for a pinch they are on the line that starts `grip:`.
 - Frame rate on real hardware has not been measured.
 - No sound yet.

@@ -156,7 +156,7 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card,body.bare #sg-cast,body.
   <h3>Two hands</h3>
   <dl>
     <dt>Two shields, brought together</dt><dd><b>Great Seal.</b> Pull apart to grow it, turn your hands like a wheel, push for a shockwave.</dd>
-    <dt>Pinch with both hands</dt><dd><b>Tether.</b> Let one hand go and it becomes a <b>Whip</b>. Flick to crack it.</dd>
+    <dt>Pinch thumb to index tip, with both hands</dt><dd><b>Tether.</b> Let one hand go and it becomes a <b>Whip</b>. Flick to crack it.</dd>
     <dt>Palms facing each other</dt><dd><b>Orb.</b> Clap for a <b>Nova</b>, or sweep both hands one way to throw it.</dd>
     <dt>Fists together, then pull apart</dt><dd><b>Mirror.</b> The room folds into shards.</dd>
   </dl>
@@ -189,7 +189,14 @@ const CFG = {
   filter: { minCutoff: 1.0, beta: .012, dCutoff: 1.0, predictGain: .6, predictMax: .04 },
   slots:  { timeoutS: .7, hereS: .15 },         // a hand that drops out for a frame or two still counts as there
   // finger curl is 0 (straight) to 1 (folded). Two thresholds per state give hysteresis.
-  pose:   { ext: .36, extExit: .48, curl: .62, curlExit: .50, pinch: .33, pinchExit: .52, enterMs: 90, exitMs: 160 },
+  // pinch: thumb tip to index tip in palm widths. A real pinch reads .2 to .4: the tracker puts the two tips a finger's
+  // width apart even when they touch. reach: the index finger from knuckle to tip, in palm widths, must be bent but not
+  // folded (about .55 in a fist, 1.3 lying straight), unless the tips really are together in depth as well (tips).
+  // grip is what the tether and whip go by: a pinch made with the other fingers open or curled. With them curled the
+  // hand looks much like a fist, so the tips must also meet in the picture (grip2), and the fingers must not point down
+  // past gripUp (-1 is straight down). It is smoothed over gripS.
+  pose:   { ext: .36, extExit: .48, curl: .62, curlExit: .50, pinch: .45, pinchExit: .62, reach: [.70, 1.15], reachExit: [.63, 1.25], tips: .5, tipsExit: .6,
+            grip: .62, gripExit: .76, grip2: .38, grip2Exit: .5, gripUp: -.5, gripS: .07, enterMs: 90, exitMs: 160 },
   // circle gesture: resample step, memory, pause that resets it, sharpest turn allowed (rad), roundness tolerance,
   // radius limits, turns before the ring ignites and before it opens. Lengths are in palm widths.
   circle: { stepPw: .14, windowS: 6, idleS: .6, maxTurn: 1.9, maxRmse: .27, minRPw: .6, maxRPw: 7, igniteTurns: .7, openTurns: 2.0 },
@@ -199,7 +206,7 @@ const CFG = {
   shield: { flat: .45, armS: .16, stillPw: 5, igniteS: .65, radiusPw: 1.75, graceS: .4, pushRate: 1.0, pushHoldS: .07, edge: .28, edgeS: .35 },
   // portal: radius limits (palm widths, fraction of screen height), open and close times, fist hold that closes it
   portal: { minRPw: 1.5, maxRFrac: .42, openS: .8, closeS: .45, grabS: .25 },
-  tether: { graceS: .25 },
+  tether: { armS: .17, graceS: .35 },        // how long both pinches must hold before the cord forms, and how long one end may go unheld before it is let go
   mirror: { armPw: 3, startPw: 2.2, fullPw: 6.5 },       // fists must start within armPw of each other, then pull apart
   // great seal: how close two shields must come to fuse (palm widths) and for how long, growth with hand separation, size limits
   seal:   { fusePw: 2.7, fuseS: .12, growK: .52, minK: 1.5, maxRFrac: .33, graceS: .6 },
@@ -207,7 +214,7 @@ const CFG = {
   // above which the release is a thrown bolt, and how long that hand then waits before it can raise a shield
   charge: { minS: .35, fullS: 1.1, minC: .2, relS: .45, throwPw: 3.2, coolS: .8 },
   bolt:   { speedMin: .9, speedMax: 1.9, lifeS: 2.8, bounces: 4 },          // speeds in screen heights per second
-  whip:   { nodes: 26, lenPw: 5.2, crackPw: 24, flickPw: 5, coolS: .45, graceS: .3 },   // rope length, and the tip and hand speeds that make a crack, in palm widths
+  whip:   { nodes: 26, lenPw: 5.2, crackPw: 24, flickPw: 5, coolS: .45, graceS: .38 },   // rope length, and the tip and hand speeds that make a crack, in palm widths
   // orb: how squarely the palms must face each other (0..1) to start and to keep it, hand separation limits, hold time,
   // time to full, separation that counts as a clap, shared hand speed that throws it
   orb:    { face: .6, faceExit: .35, minPw: 1.5, maxPw: 6, armS: .22, chargeS: 1.2, clapPw: 1.45, throwPw: 6.5, graceS: .3 },
@@ -1030,7 +1037,7 @@ function makeHand(id) {
     J: Array.from({ length: 21 }, () => [0, 0]), Wd: Array.from({ length: 21 }, () => [0, 0, 0]),
     c: [0, 0], pc: [0, 0], rawC: [0, 0], vel: [0, 0], speed: 0, lnS: 0, pw: 100, approach: 0,
     right: [1, 0, 0], up: [0, 1, 0], normal: [0, 0, 1], flat: 1,
-    curl: [0, 0, 0, 0, 0], mean4: 0, fst: ['M', 'M', 'M', 'M'], pinch: 9, pinched: false,
+    curl: [0, 0, 0, 0, 0], mean4: 0, fst: ['M', 'M', 'M', 'M'], pinch: 9, pinched: false, pinch2: 9, tips: 9, reach: 1, grip: false, hold: 0, holding: false, holdT: 0,
     pose: 'NONE', poseT: 0, cand: 'NONE', candT: 0, pointing: false, pointT: -9, curveT: -9,
     roll: 0, rollA: 0,             // how far the hand has turned in the image plane (rad, unwrapped), and the last raw angle
     claim: '',                        // the spell that owns this hand for the current frame, if any
@@ -1038,7 +1045,7 @@ function makeHand(id) {
   };
 }
 const hands = [makeHand(0), makeHand(1)];
-function resetHands() { for (const h of hands) { h.active = h.visible = h.here = h.fresh = false; h.pose = h.cand = 'NONE'; h.pointing = false; h.claim = ''; h.circ.reset(); h.swipe.length = h.trail.length = 0; h.lastTip = null; } }
+function resetHands() { for (const h of hands) { h.active = h.visible = h.here = h.fresh = false; h.pose = h.cand = 'NONE'; h.pointing = false; h.claim = ''; h.pinched = h.grip = h.holding = false; h.hold = 0; h.circ.reset(); h.swipe.length = h.trail.length = 0; h.lastTip = null; } }
 
 // Finger states with hysteresis, then a pose from the pattern. Thumb only matters for the pinch.
 function classify(h) {
@@ -1049,9 +1056,15 @@ function classify(h) {
           : p === 'C' ? (v < C.curlExit ? (v < C.ext ? 'E' : 'M') : 'C')
           : v < C.ext ? 'E' : v > C.curl ? 'C' : 'M';
   }
-  h.pinched = h.pinch < (h.pinched ? C.pinchExit : C.pinch);
   const [i, m, r, p] = st, nE = st.filter(s => s === 'E').length, nC = st.filter(s => s === 'C').length;
   const rest = (c[2] + c[3] + c[4]) / 3, mean4 = (c[1] + c[2] + c[3] + c[4]) / 4;
+  // Thumb and index tips together only count while the index finger is bent to meet the thumb: folded right in it is a
+  // fist with the thumb across it, lying straight it is a relaxed hand seen from the side.
+  const was = h.pinched || h.grip, rc = was ? C.reachExit : C.reach, mid = h.reach > rc[0] && h.reach < rc[1];
+  h.pinched = (mid || (h.reach > rc[0] && h.tips < (was ? C.tipsExit : C.tips))) && h.pinch < (h.pinched ? C.pinchExit : C.pinch);
+  // The grip the tether goes by also takes a pinch made with the other fingers curled, if the tips meet in the picture too.
+  // Not with the fingers hanging down, though: a hand relaxed at one's side looks just like that.
+  h.grip = h.up[1] > C.gripUp - (h.grip ? .15 : 0) && ((h.pinched && rest < .7) || (mid && h.pinch < (h.grip ? C.gripExit : C.grip) && h.pinch2 < (h.grip ? C.grip2Exit : C.grip2)));
   if (nC === 4 || (nC === 3 && nE === 0 && mean4 > .7)) return 'FIST';
   if (h.pinched && rest < .7) return 'PINCH';
   if (nE === 4 || (nE === 3 && nC === 0 && mean4 < .36)) return 'OPEN';
@@ -1104,11 +1117,15 @@ function updateHand(h, d, t) {
   }
   const t1 = v3.sub(Wd[2], Wd[1]), t2 = v3.sub(Wd[3], Wd[2]), t3 = v3.sub(Wd[4], Wd[3]);
   h.curl[0] = clamp((v3.angle(t1, t2) + v3.angle(t2, t3)) / 1.75, 0, 1);
-  h.pinch = .5 * v3.len(v3.sub(Wd[4], Wd[8])) / hu + .5 * hyp(J[4][0] - J[8][0], J[4][1] - J[8][1]) / (s * hu);
+  h.tips = v3.len(v3.sub(Wd[4], Wd[8])) / hu; h.pinch2 = hyp(J[4][0] - J[8][0], J[4][1] - J[8][1]) / (s * hu);     // tip to tip: in depth, and as the picture shows it
+  h.pinch = .5 * h.tips + .5 * h.pinch2; h.reach = v3.len(v3.sub(Wd[8], Wd[5])) / hu;
   // Pose with dwell: a candidate has to hold before it becomes the pose.
   const cand = classify(h);
   if (cand !== h.cand) { h.cand = cand; h.candT = t; }
   if (cand !== h.pose && (t - h.candT) * 1000 >= (cand === 'NONE' ? CFG.pose.exitMs : CFG.pose.enterMs)) { h.pose = cand; h.poseT = t; }
+  // the grip is smoothed rather than timed, so one bad frame neither starts a tether nor drops one
+  h.hold += ((h.grip ? 1 : 0) - h.hold) * (1 - Math.exp(-dtS / CFG.pose.gripS));
+  if (h.holding !== h.hold > (h.holding ? .3 : .7)) { h.holding = !h.holding; h.holdT = t; }
   h.tip = [J[8][0], J[8][1]]; h.pin = [(J[4][0] + J[8][0]) / 2, (J[4][1] + J[8][1]) / 2];
   h.pointing = h.pose === 'POINT' || h.pose === 'TWO';
   if (h.pointing) h.pointT = t;
@@ -1150,7 +1167,7 @@ function ingest(dets, t) {
     if (d.used) continue;
     const h = hands.find(h => !h.active) || hands.filter(h => !h.matched && t - h.tSeen > CFG.slots.hereS).sort((x, y) => x.tSeen - y.tSeen)[0];
     if (!h) continue;
-    Object.assign(h, { active: true, fresh: false, matched: true, pose: 'NONE', cand: 'NONE', poseT: t, pointing: false, pointT: -9, lastTip: null });
+    Object.assign(h, { active: true, fresh: false, matched: true, pose: 'NONE', cand: 'NONE', poseT: t, pointing: false, pointT: -9, lastTip: null, pinched: false, grip: false, hold: 0, holding: false });
     h.circ.reset(); h.swipe.length = h.trail.length = 0; d.used = true; pairs.push([h, d]);
   }
   for (const [h, d] of pairs) updateHand(h, d, t);
@@ -1402,7 +1419,7 @@ function demoStep(t, dt) {
     const k = demo.auto || !st.on ? 1 : 1 - Math.exp(-dt * 16), kc = 1 - Math.exp(-dt / .055), pc = POSES[g.pose] || POSES.REST;
     st.on = true; st.x += (g.x * U - st.x) * k; st.y += (g.y * U - st.y) * k; st.pw = g.pw * U; st.yaw = g.yaw; st.pit = g.pit; st.rol = g.rol;
     for (let f = 0; f < 5; f++) st.curl[f] += (pc[f] - st.curl[f]) * kc;
-    st.pinchK += ((g.pose === 'PINCH' ? 1 : 0) - st.pinchK) * kc;
+    st.pinchK += ((g.pose.startsWith('PINCH') ? 1 : 0) - st.pinchK) * kc;       // (scenario tests add other pinching poses to POSES)
     if (Math.abs(st.x) > W / 2 + st.pw * .6 || Math.abs(st.y) > H / 2 + st.pw * .6) return;      // out of frame: a tracker would not see it
     dets.push(synthHand(st));
   });
@@ -1917,9 +1934,13 @@ function portalUpdate(t, dt) {
 const tether = { on: false, k: 0, lost: 0, A: [0, 0], B: [0, 0], pw: 100, pal: 0, jag: [new Float32Array(32), new Float32Array(32)], jagT: 0, em: {}, pts: new Float32Array(96) };
 function tetherUpdate(t, dt) {
   const Tt = tether, [a, b] = hands;
-  const pa = a.active && a.here && !a.claim && a.pose === 'PINCH', pb = b.active && b.here && !b.claim && b.pose === 'PINCH', both = pa && pb;
+  const pa = a.active && a.here && !a.claim && a.holding, pb = b.active && b.here && !b.claim && b.holding, both = pa && pb;
   if (!Tt.on) {
-    if (!(both && !whip.on && t - a.poseT > .1 && t - b.poseT > .1)) return 0;
+    if (whip.on) return 0;
+    if (!(both && t - a.holdT > CFG.tether.armS && t - b.holdT > CFG.tether.armS)) {               // a pinch that is waiting shows a glint, so it is plain that it registered
+      for (const h of hands) if (h === a ? pa : pb) sprite(h.ppin[0], h.ppin[1], h.pw * .55, 1, pcol(App.theme, 0), .9, t * 2);
+      return 0;
+    }
     Object.assign(Tt, { on: true, k: 0, lost: 0, pal: App.theme });
     flash(a.ppin[0], a.ppin[1], a.pw, Tt.pal, 1.6); flash(b.ppin[0], b.ppin[1], b.pw, Tt.pal, 1.6); cast('Tether');
   }
@@ -1972,9 +1993,9 @@ function whipStart(h, t) {
 }
 function whipUpdate(t, dt) {
   const W = whip; if (!W.on) return 0;
-  const C = CFG.whip, h = hands[W.hand], o = hands[1 - W.hand], n = W.n, held = h.active && h.here && h.pose === 'PINCH', sc = h.pw / 100;
+  const C = CFG.whip, h = hands[W.hand], o = hands[1 - W.hand], n = W.n, held = h.active && h.here && h.holding, sc = h.pw / 100;
   W.lost = held ? 0 : W.lost + dt;
-  W.both = held && o.active && o.here && o.pose === 'PINCH' ? W.both + dt : 0;       // the other hand takes hold again: it is a tether once more
+  W.both = held && o.active && o.here && o.holding ? W.both + dt : 0;       // the other hand takes hold again: it is a tether once more
   if (W.lost > C.graceS || !h.active || W.both > .15) {
     if (W.both <= .15) for (let i = 0; i < 300 * P.q; i++) { const j = (Math.random() * n) | 0, a = rnd(TAU), v = rnd(20, 260); spark(W.x[j], W.y[j], Math.cos(a) * v, Math.sin(a) * v, rnd(.3, 1), rnd(1, 2.2), 2, rnd(100, 420), W.pal, .03); }
     W.on = false; return 0;
@@ -2184,8 +2205,9 @@ function clearSpells() {
 function updateSpells(t, dt) {
   for (const h of hands) h.claim = '';
   duoUpdate(dt);
-  // order matters: the time spell and the two-hand spells claim hands before the one-hand spells look at them
-  let magic = Math.max(chronoUpdate(t, dt), mirrorUpdate(t, dt), tetherUpdate(t, dt), whipUpdate(t, dt), orbUpdate(t, dt), sealUpdate(t, dt), portalUpdate(t, dt));
+  // order matters: the time spell and the two-hand spells claim hands before the one-hand spells look at them. The tether
+  // and whip go first of those: a pinch made with the other fingers curled reads as a fist, and must not fold the mirror
+  let magic = Math.max(chronoUpdate(t, dt), tetherUpdate(t, dt), whipUpdate(t, dt), mirrorUpdate(t, dt), orbUpdate(t, dt), sealUpdate(t, dt), portalUpdate(t, dt));
   hands.forEach((h, i) => { magic = Math.max(magic, shieldUpdate(shields[i], h, t, dt), chargeUpdate(charges[i], h, t, dt), penUpdate(h, t, dt)); });
   magic = Math.max(magic, boltsUpdate(t, dt), riftUpdate(t, dt));
   stepWaves(); stepFlashes(); stepRings(); stepZaps();
@@ -2238,6 +2260,7 @@ function hints() {
   if (whip.on) return [['Flick', 'crack the whip'], ['Open the hand', 'drop it']];
   if (tether.on) return [['Let one hand go', 'Whip'], ['Let both go', 'snap']];
   if (mirror.m[0] > .05) return [['Pull further apart', 'more shards'], ['Open your hands', 'the room returns']];
+  if (hands.some(h => h.active && h.here && h.holding && !h.claim)) return [['Pinch with the other hand too', 'Tether']];
   if (charges.some(c => c.on)) return [['Open your hand', 'Blast'], ['Throw, then open', 'Bolt']];
   const up = shields.filter(S => S.state === 'on').length;
   if (up === 2) return [['Bring the shields together', 'Great Seal'], ['Fist', 'shatter']];
@@ -2285,6 +2308,7 @@ function drawDebug(t) {
     c.fillStyle = '#fff';
     [`${h.label || '?'}  ${h.pose}  ${(t - h.poseT).toFixed(1)}s` + (h.claim ? '  [' + h.claim + ']' : ''), 'curl ' + h.curl.map(v => v.toFixed(2)).join(' '),
       `flat ${h.flat.toFixed(2)}  pinch ${h.pinch.toFixed(2)}  palm ${h.pw.toFixed(0)}px  roll ${(h.roll * 57.3).toFixed(0)}`, `speed ${h.speed.toFixed(1)}  approach ${h.approach.toFixed(2)}  turns ${h.circ.turns.toFixed(2)}`,
+      `grip: tips ${h.pinch2.toFixed(2)} in the picture, ${h.tips.toFixed(2)} in depth  index reach ${h.reach.toFixed(2)}` + (h.holding ? '  HELD' : ''),
     ].forEach((s, i) => c.fillText(s, cx + h.pw, cy + i * 15));
   }
   c.fillStyle = '#fff';
@@ -2341,7 +2365,7 @@ window.sigil = {
   run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { T.manual += dt; frame(T.manual); } gl.finish(); return canvas.toDataURL('image/jpeg', .92); },
   paint(dt = 1 / 30) { T.manual += dt; paintDemo(demoStep(T.manual, dt)); return demo.cv.toDataURL('image/jpeg', .92); },
   // scenario tests: swap in another choreography for the demo hands. K builds a key, as in KEYS
-  K, script(keys, len) { demo.keys = prepKeys(keys); demo.len = len; demo.auto = true; demo.t0 = clock(); resetHands(); clearSpells(); },
+  K, POSES, script(keys, len) { demo.keys = prepKeys(keys); demo.len = len; demo.auto = true; demo.t0 = clock(); resetHands(); clearSpells(); },
   // self-test pieces: point the real tracker at the demo image instead of a camera
   loadTracker, fromMP, now: () => T.manual, feedDemo() { uploadFeed(demo.cv, 1280, 720); },
 };
