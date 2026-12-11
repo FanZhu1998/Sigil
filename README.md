@@ -22,26 +22,26 @@ The page starts on a self-running demo that needs no camera and shows every spel
 <table>
   <tr>
     <td width="33%" align="center" valign="top"><img src="screenshots/shield.jpg" alt="A round sigil of light hovering in front of a raised hand."><br><b>Shield</b><br><sub>Open palm</sub></td>
-    <td width="33%" align="center" valign="top"><img src="screenshots/pulse.jpg" alt="A ring of light and a spray of sparks bursting from the shield."><br><b>Pulse</b><br><sub>Push toward the camera</sub></td>
-    <td width="33%" align="center" valign="top"><img src="screenshots/blast.jpg" alt="A starburst inside a toothed ring, with a wider ring of light spreading out."><br><b>Blast</b><br><sub>Hold a fist, then open it</sub></td>
+    <td width="33%" align="center" valign="top"><img src="screenshots/pulse.jpg" alt="The shield's outer ring of glyphs, lifted off the shield and grown to more than twice its size as it flies toward the viewer."><br><b>Pulse</b><br><sub>Push toward the camera</sub></td>
+    <td width="33%" align="center" valign="top"><img src="screenshots/blast.jpg" alt="A ring of glyphs and an eight-pointed star flying out of an open hand toward the viewer, inside a larger toothed ring that is burning away at the edges of the picture."><br><b>Blast</b><br><sub>Hold a fist, then open it</sub></td>
   </tr>
   <tr>
     <td align="center" valign="top"><img src="screenshots/portal.jpg" alt="A ring of sparks opening onto a sunrise above clouds and mountains."><br><b>Portal</b><br><sub>Point, circle twice</sub></td>
-    <td align="center" valign="top"><img src="screenshots/bolt-portal.jpg" alt="A bolt of light flying from an open hand into the portal."><br><b>Bolt into a portal</b><br><sub>Open the fist mid-throw</sub></td>
-    <td align="center" valign="top"><img src="screenshots/rift.jpg" alt="A jagged violet cut drawn across the portal by a pointing finger."><br><b>Rift</b><br><sub>Point, one fast straight stroke</sub></td>
+    <td align="center" valign="top"><img src="screenshots/bolt-portal.jpg" alt="A bolt of light flying from an open hand into the portal, and a ring of glyphs spreading from the hand that threw it."><br><b>Bolt into a portal</b><br><sub>Open the fist mid-throw</sub></td>
+    <td align="center" valign="top"><img src="screenshots/rift.jpg" alt="A jagged violet cut drawn across the portal by a pointing finger, with a crackling outline of the cut spreading out from it toward the viewer."><br><b>Rift</b><br><sub>Point, one fast straight stroke</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top"><img src="screenshots/bolt-shield.jpg" alt="A bolt striking the rim of a shield in a flash."><br><b>Bolt off a shield</b><br><sub>A lit shield bounces it back</sub></td>
+    <td align="center" valign="top"><img src="screenshots/bolt-shield.jpg" alt="A bolt striking the rim of a shield in a flash, with streaks of light around the hand that threw it."><br><b>Bolt off a shield</b><br><sub>A lit shield bounces it back</sub></td>
     <td align="center" valign="top"><img src="screenshots/great-seal.jpg" alt="A large many-ringed sigil held between two hands, with four small sigils on its rim."><br><b>Great Seal</b><br><sub>Two shields, brought together</sub></td>
-    <td align="center" valign="top"><img src="screenshots/shockwave.jpg" alt="The Great Seal flaring white as a ring of light spreads from it."><br><b>Shockwave</b><br><sub>Push the Great Seal</sub></td>
+    <td align="center" valign="top"><img src="screenshots/shockwave.jpg" alt="The Great Seal's rings and twelve-pointed web flying at the viewer, grown to fill the whole picture."><br><b>Shockwave</b><br><sub>Push the Great Seal</sub></td>
   </tr>
   <tr>
     <td align="center" valign="top"><img src="screenshots/tether.jpg" alt="A crackling strand of light stretched between two hands."><br><b>Tether</b><br><sub>Pinch with both hands</sub></td>
-    <td align="center" valign="top"><img src="screenshots/whip.jpg" alt="A whip of light curling from one hand, its tip cracking in a flash."><br><b>Whip</b><br><sub>Let one hand go, then flick</sub></td>
+    <td align="center" valign="top"><img src="screenshots/whip.jpg" alt="A whip of light curling from one hand. Where its tip cracked, a burst of sparks sits inside a small ring of arcs."><br><b>Whip</b><br><sub>Let one hand go, then flick</sub></td>
     <td align="center" valign="top"><img src="screenshots/orb.jpg" alt="A ball of fire turning between two facing palms, with small arcs of lightning."><br><b>Orb</b><br><sub>Palms facing each other</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top"><img src="screenshots/nova.jpg" alt="A white burst with rings of light filling the room."><br><b>Nova</b><br><sub>Clap the orb</sub></td>
+    <td align="center" valign="top"><img src="screenshots/nova.jpg" alt="A twelve-pointed web of light coming out of a white burst toward the viewer, already as tall as the picture."><br><b>Nova</b><br><sub>Clap the orb</sub></td>
     <td align="center" valign="top"><img src="screenshots/mirror.jpg" alt="The room folded into a kaleidoscope of shards."><br><b>Mirror</b><br><sub>Fists together, then pull apart</sub></td>
     <td align="center" valign="top"><img src="screenshots/time-stop.jpg" alt="A green dial of rings and glyphs around a hand with index and little finger raised, beside a burst of sparks hanging in mid-air."><br><b>Time Stop</b><br><sub>Index and little finger up</sub></td>
   </tr>
@@ -82,6 +82,21 @@ The chips at the bottom of the screen always show what you can cast from where y
 | Palms facing each other | **Orb.** Clap for a **Nova**, or sweep both hands one way to throw it as a comet. |
 | Fists together, then pull apart | **Mirror.** The room folds and shatters into shards. |
 
+### Attacks come at the camera
+
+Pulse, Shockwave, Blast, Bolt, Whip crack, Nova, the comet and Rift are aimed at whoever is watching. Rings of the spell's own sigil fly out of it toward the lens, slowly and then all at once, the way anything grows that is coming straight at you. Embers streak past, and as the first ring arrives the picture swells toward it and jolts. A bolt does this where it is thrown and again where it bursts at the edge of the picture. A Rift sends the outline of its cut. Shields, the Great Seal, a deflected or swallowed bolt, the portal and the other spells look as they did.
+
+A pulse, from the push to the lens in under half a second:
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top"><img src="screenshots/impact-1-lifts.jpg" alt="A shield with its outer ring lifted off it, half again as large as the shield."><br><sub><b>1.</b> The rim lifts off the shield</sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/impact-2-grows.jpg" alt="The ring twice the size of the shield, with the first streaks of light leaving it."><br><sub><b>2.</b> It comes on, slowly</sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/impact-3-fills.jpg" alt="The ring nearly three times the size of the shield, reaching the top and bottom of the picture."><br><sub><b>3.</b> Then all at once</sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/impact-4-passes.jpg" alt="The ring larger than the picture and burning away at its edges, with streaks of light flying outward from the shield."><br><sub><b>4.</b> It burns away as it passes</sub></td>
+  </tr>
+</table>
+
 ### Combos
 
 - Shatter a shield and keep the fist closed: it charges straight into a blast.
@@ -113,14 +128,14 @@ Shatter, stop, wind back, step by step:
 | 1 2 3 4 5 6 7 | Demo only: steer a hand with the pointer as palm, point, pinch, fist, horns (index and little finger), cup (palm turned inward), two fingers |
 | 0, T, Q / E / wheel | Demo only: back to the self-running demo, add the second hand, turn the hand |
 
-The four themes, on the same pulse:
+The four themes, on the same blast:
 
 <table>
   <tr>
-    <td width="25%" align="center" valign="top"><img src="screenshots/theme-amber.jpg" alt="A shield firing a pulse in the amber theme."><br><sub><b>Amber</b></sub></td>
-    <td width="25%" align="center" valign="top"><img src="screenshots/theme-emerald.jpg" alt="The same pulse in the green Emerald theme."><br><sub><b>Emerald</b></sub></td>
-    <td width="25%" align="center" valign="top"><img src="screenshots/theme-arcane.jpg" alt="The same pulse in the violet Arcane theme."><br><sub><b>Arcane</b></sub></td>
-    <td width="25%" align="center" valign="top"><img src="screenshots/theme-frost.jpg" alt="The same pulse in the ice-blue Frost theme."><br><sub><b>Frost</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-amber.jpg" alt="A blast in the amber theme: a ring of glyphs and a star inside a toothed ring."><br><sub><b>Amber</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-emerald.jpg" alt="The same blast in the green Emerald theme."><br><sub><b>Emerald</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-arcane.jpg" alt="The same blast in the violet Arcane theme."><br><sub><b>Arcane</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-frost.jpg" alt="The same blast in the ice-blue Frost theme."><br><sub><b>Frost</b></sub></td>
   </tr>
 </table>
 
@@ -134,9 +149,10 @@ Every threshold and look constant is in `CFG` at the top of the script. In the b
 - **Light is rendered on its own, then composited.** Effects go to a float buffer with a multi-level bloom. The camera image is exposed down using its own average brightness, so effects hold up in a bright room, and the glow relights dark areas.
 - **Effects ride the hand on filters and springs.** Landmarks pass through a 1-euro filter, poses need a short hold with hysteresis, and hands keep their identity by continuity, with a velocity prediction so a fast throw is not taken for a second hand.
 - **Spells arbitrate.** Two-hand spells claim their hands each frame, so a fist that is folding the mirror or closing a portal does not also charge a blast.
-- **Magic runs on its own clock.** Sparks, butterflies, shock rings and sigil motion are functions of a clock that the time spell can stop and run backwards, which is why they hang and then retrace their paths. The last four seconds of camera frames are kept in a small texture array for the picture to wind back through.
+- **Magic runs on its own clock.** Sparks, butterflies, embers, shock rings and sigil motion are functions of a clock that the time spell can stop and run backwards, which is why they hang and then retrace their paths. The last four seconds of camera frames are kept in a small texture array for the picture to wind back through.
 - **Each stage has a fallback.** 8-bit targets when float ones are missing, CPU tracking when GPU tracking fails, a second CDN, a held picture when the frame history cannot be allocated, lower resolution on slow machines, and the demo when there is no camera. One failed frame clears the spells and carries on instead of stopping the page.
-- **A spell can be one block.** Butterflies is the pattern for adding an effect without touching the others: one block of the script holds its settings (`CFG.flutter`), shader, buffer and state, and the rest of the page reaches it through three calls, `update`, `draw` and `clear`.
+- **Attacks have depth.** A ring thrown at the camera is an ordinary sigil layer whose radius is its starting size divided by a depth that runs from 1 to nearly 0, so it grows slowly and then very fast, and its strokes thicken with it. The embers are stateless particles with a depth of their own: where they are in the picture, and how large, are both divided by it. The jolt is a bulge in the distortion field the shock rings already use, plus the shake that was already there. The compositor did not change, and all of it runs on the magic clock, so a time stop hangs the rings in the air and a rewind draws them back in.
+- **A spell can be one block.** Butterflies and the attack effect are the pattern for adding something without touching the rest: one block of the script holds its settings (`CFG.flutter`, `CFG.impact`), shader, buffer and state, and the rest of the page reaches it through a few calls. For the attack effect those are `step`, `draw` and `clear`, and one `impact.hit(...)` where each attack is cast. Each attack has a row in `CFG.impact.spells`; take a row out and that attack is as it was.
 
 The only external dependency is the hand tracker (`@mediapipe/tasks-vision` 1.2.3, Apache-2.0), loaded on demand. Place `hand_landmarker.task` next to `index.html` to skip the model download.
 
@@ -154,7 +170,7 @@ Tested in headless Chrome with the policy in place: the tracker loads and tracks
 
 ## Status
 
-- Every spell and combo above has been run with a jointed model hand that feeds the same gesture code the camera does, stepped frame by frame in headless Chrome with software rendering. Most are in the self-running demo. The comet throw, a bolt thrown in stopped time, closing a portal with a fist, the whip going back to a tether, a tether from pinches made with curled fingers, and butterflies under a time stop were run from scripted scenarios, and the bounce off the Great Seal with a bolt the test put in flight.
+- Every spell and combo above has been run with a jointed model hand that feeds the same gesture code the camera does, stepped frame by frame in headless Chrome with software rendering. Most are in the self-running demo. The comet throw, a bolt thrown in stopped time, closing a portal with a fist, the whip going back to a tether, a tether from pinches made with curled fingers, butterflies under a time stop, a bolt bursting at the edge of the picture, and a blast under a time stop were run from scripted scenarios, and the bounce off the Great Seal with a bolt the test put in flight.
 - The real MediaPipe tracker has driven Shield, the Great Seal (fuse, shockwave, shatter) and Time Stop with rewind, against a drawn hand. The drawn hand's fist, pinch, pointing and edge-on poses are not detected reliably.
 - The pinch the tether goes by was tuned on photos of real hands, run through the real tracker: the 2,062 photos of the Sign Language Digits Dataset, and the sample images and two test videos from Google's MediaPipe repositories. None of these are in this repository.
   - A pinch with the other fingers open is now recognized in 97% of its photos (84% passed the old threshold), and one with the other fingers curled in 79% (2% before).
@@ -162,5 +178,11 @@ Tested in headless Chrome with the policy in place: the tracker loads and tracks
   - With pairs of the pinch photos moved about in front of the tracker, the tether formed for 8 of 8 open-finger pairs (6 of 8 before) and 6 of 8 curled-finger pairs (none before), and for none of 16 pairs of relaxed hands and thumbs-up.
   - A real fist followed by a real two-finger hand gave Butterflies 6 times out of 6, and followed by an open hand it still gave a Blast, 3 out of 3.
 - The page has been tried with a live webcam, which is where the weak tether showed up. The changes made for it have been checked against those photos and videos only, not yet live, so thresholds may still need tuning. The tracking overlay shows the numbers to tune from; for a pinch they are on the line that starts `grip:`.
-- Frame rate on real hardware has not been measured.
+- The way attacks come at the camera was checked against the version before it, with the demo's random numbers seeded the same in both. It has not been tried with a live webcam.
+  - The demo casts the same spells at the same moments: three seeds over 68 seconds each, once more at phone size, through the first two attacks under each fallback, and in eight scripted scenarios.
+  - 17 frames with no attack in flight are the same pixel for pixel. Among them are a shield, the Great Seal, the portal, the tether, the orb, the mirror, a time stop, a rewind and the butterflies. 4 frames taken during attacks differ, as they should.
+  - With every row taken out of `CFG.impact.spells`, 14 frames taken in the middle of attacks and of a bolt bouncing off a shield are the same pixel for pixel too.
+  - A blast followed a moment later by a time stop hung in the air, went back into the hand as time was wound back, and went off again when time was let go.
+  - With the ember shader broken on purpose, the page carried on with the rings and the jolt, and without embers.
+- Frame rate on real hardware has not been measured. In software rendering the slowest frame of a Shockwave took 1.45 times as long as it did before attacks came at the camera, of a Pulse 1.2 times and of a Nova 1.1 times, each for about a third of a second. On a machine that has already had to lower its quality, an attack throws fewer rings.
 - No sound yet.
