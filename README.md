@@ -1,6 +1,11 @@
 # Sigil
 
-Hand-gesture spellcasting in the browser. One HTML file tracks your hands through the webcam and draws shields, portals, bolts, a whip of light and a time stop over the camera image. No build step and no assets.
+<p align="center">
+  <img src="screenshots/hero.jpg" width="100%" alt="The Great Seal: a large sigil of light held between two raised hands. Chips along the bottom of the window list what can be cast next.">
+</p>
+<p align="center"><sub>The Great Seal in the built-in demo. Every picture here is a frame of that demo: a drawn room and drawn hands stand in for the camera.</sub></p>
+
+Hand-gesture spellcasting in the browser. One HTML file tracks your hands through the webcam and draws shields, portals, bolts, a whip of light and a time stop over the camera image. There is no build step, and the app loads no image or sound files; `screenshots/` is only for this page.
 
 ## Run it
 
@@ -12,9 +17,43 @@ python -m http.server 8000
 
 The page starts on a self-running demo that needs no camera and shows every spell in about a minute. **Use my camera** switches to the webcam. On first use it downloads the MediaPipe hand tracker (about 8 MB) from a CDN. Phones need the page served over https.
 
+## Gallery
+
+<table>
+  <tr>
+    <td width="33%" align="center" valign="top"><img src="screenshots/shield.jpg" alt="A round sigil of light hovering in front of a raised hand."><br><b>Shield</b><br><sub>Open palm</sub></td>
+    <td width="33%" align="center" valign="top"><img src="screenshots/pulse.jpg" alt="A ring of light and a spray of sparks bursting from the shield."><br><b>Pulse</b><br><sub>Push toward the camera</sub></td>
+    <td width="33%" align="center" valign="top"><img src="screenshots/blast.jpg" alt="A starburst inside a toothed ring, with a wider ring of light spreading out."><br><b>Blast</b><br><sub>Hold a fist, then open it</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="screenshots/portal.jpg" alt="A ring of sparks opening onto a sunrise above clouds and mountains."><br><b>Portal</b><br><sub>Point, circle twice</sub></td>
+    <td align="center" valign="top"><img src="screenshots/bolt-portal.jpg" alt="A bolt of light flying from an open hand into the portal."><br><b>Bolt into a portal</b><br><sub>Open the fist mid-throw</sub></td>
+    <td align="center" valign="top"><img src="screenshots/rift.jpg" alt="A jagged violet cut drawn across the portal by a pointing finger."><br><b>Rift</b><br><sub>Point, one fast straight stroke</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="screenshots/bolt-shield.jpg" alt="A bolt striking the rim of a shield in a flash."><br><b>Bolt off a shield</b><br><sub>A lit shield bounces it back</sub></td>
+    <td align="center" valign="top"><img src="screenshots/great-seal.jpg" alt="A large many-ringed sigil held between two hands, with four small sigils on its rim."><br><b>Great Seal</b><br><sub>Two shields, brought together</sub></td>
+    <td align="center" valign="top"><img src="screenshots/shockwave.jpg" alt="The Great Seal flaring white as a ring of light spreads from it."><br><b>Shockwave</b><br><sub>Push the Great Seal</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="screenshots/tether.jpg" alt="A crackling strand of light stretched between two hands."><br><b>Tether</b><br><sub>Pinch with both hands</sub></td>
+    <td align="center" valign="top"><img src="screenshots/whip.jpg" alt="A whip of light curling from one hand, its tip cracking in a flash."><br><b>Whip</b><br><sub>Let one hand go, then flick</sub></td>
+    <td align="center" valign="top"><img src="screenshots/orb.jpg" alt="A ball of fire turning between two facing palms, with small arcs of lightning."><br><b>Orb</b><br><sub>Palms facing each other</sub></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top"><img src="screenshots/nova.jpg" alt="A white burst with rings of light filling the room."><br><b>Nova</b><br><sub>Clap the orb</sub></td>
+    <td align="center" valign="top"><img src="screenshots/mirror.jpg" alt="The room folded into a kaleidoscope of shards."><br><b>Mirror</b><br><sub>Fists together, then pull apart</sub></td>
+    <td align="center" valign="top"><img src="screenshots/time-stop.jpg" alt="A green dial of rings and glyphs around a hand with index and little finger raised, beside a burst of sparks hanging in mid-air."><br><b>Time Stop</b><br><sub>Index and little finger up</sub></td>
+  </tr>
+</table>
+
 ## Spells
 
 The chips at the bottom of the screen always show what you can cast from where you are, and **Spellbook** (or `B`) lists everything.
+
+<p align="center">
+  <img src="screenshots/spellbook.jpg" width="100%" alt="The demo with an open portal and the Spellbook panel beside it, listing every gesture and combo. Three chips under the picture say what can be done with the portal.">
+</p>
 
 ### One hand
 
@@ -42,6 +81,17 @@ The chips at the bottom of the screen always show what you can cast from where y
 - Shatter a shield, stop time, wind back: the sparks fly home and the shield pulls itself together. Let go and it shatters again.
 - Stop time, throw a bolt, let time go: the bolt hangs in the air until then.
 
+Shatter, stop, wind back, step by step:
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top"><img src="screenshots/rewind-1-shatter.jpg" alt="A shield bursting into sparks."><br><sub><b>1.</b> Shatter a shield</sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/rewind-2-stop.jpg" alt="The sparks frozen in mid-air beside a green time dial."><br><sub><b>2.</b> Stop time: the sparks hang</sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/rewind-3-wind-back.jpg" alt="The sparks drawn back to the center as the dial turns."><br><sub><b>3.</b> Wind back: they fly home</sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/rewind-4-whole.jpg" alt="The shield whole again beside the dial."><br><sub><b>4.</b> The shield is whole again</sub></td>
+  </tr>
+</table>
+
 ## Keys and options
 
 | Key | Action |
@@ -52,6 +102,17 @@ The chips at the bottom of the screen always show what you can cast from where y
 | F | Fullscreen |
 | 1 2 3 4 5 6 | Demo only: steer a hand with the pointer as palm, point, pinch, fist, horns (index and little finger), cup (palm turned inward) |
 | 0, T, Q / E / wheel | Demo only: back to the self-running demo, add the second hand, turn the hand |
+
+The four themes, on the same pulse:
+
+<table>
+  <tr>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-amber.jpg" alt="A shield firing a pulse in the amber theme."><br><sub><b>Amber</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-emerald.jpg" alt="The same pulse in the green Emerald theme."><br><sub><b>Emerald</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-arcane.jpg" alt="The same pulse in the violet Arcane theme."><br><sub><b>Arcane</b></sub></td>
+    <td width="25%" align="center" valign="top"><img src="screenshots/theme-frost.jpg" alt="The same pulse in the ice-blue Frost theme."><br><sub><b>Frost</b></sub></td>
+  </tr>
+</table>
 
 URL parameters: `?theme=0..3`, `?scene=0..2` (first portal destination), `?delegate=CPU` (if GPU tracking misbehaves), `?ldr` (force 8-bit render targets), `?nohist` (run without the stored camera frames the time spell uses), `?bg=bright` (preview the demo in a bright room).
 
