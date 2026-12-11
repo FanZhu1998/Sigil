@@ -15,7 +15,7 @@ Open `index.html` in Chrome or Edge, or serve the folder and open it from localh
 python -m http.server 8000
 ```
 
-The page starts on a self-running demo that needs no camera and shows every spell in about a minute. **Use my camera** switches to the webcam. On first use it downloads the MediaPipe hand tracker (about 8 MB) from a CDN. Phones need the page served over https.
+The page starts on a self-running demo that needs no camera and shows every spell in a little over a minute. **Use my camera** switches to the webcam. On first use it downloads the MediaPipe hand tracker (about 8 MB) from a CDN. Phones need the page served over https.
 
 ## Gallery
 
@@ -47,6 +47,13 @@ The page starts on a self-running demo that needs no camera and shows every spel
   </tr>
 </table>
 
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top"><img src="screenshots/butterflies.jpg" alt="A swarm of glowing violet butterflies pouring out of a hand that holds up two fingers."><br><b>Butterflies</b><br><sub>Hold a fist, then raise two fingers</sub></td>
+    <td width="50%" align="center" valign="top"><img src="screenshots/bolt-butterflies.jpg" alt="A bolt thrown from one hand bursting into butterflies before it reaches the other hand's two raised fingers, with the first swarm still in the air."><br><b>Bolt into butterflies</b><br><sub>Throw a bolt at two raised fingers</sub></td>
+  </tr>
+</table>
+
 ## Spells
 
 The chips at the bottom of the screen always show what you can cast from where you are, and **Spellbook** (or `B`) lists everything.
@@ -63,6 +70,7 @@ The chips at the bottom of the screen always show what you can cast from where y
 | Point, circle about twice | **Portal.** Three destinations, in rotation. A fist held over it closes it. |
 | Point, one fast straight stroke | **Rift.** Cuts the picture open for a moment. Across an open portal, it cuts the portal shut. |
 | Hold a fist for a bit over half a second, then open the hand | **Blast.** The longer the hold, the bigger. Open the hand mid-throw and it flies off as a **Bolt** instead. |
+| Hold a fist the same way, then raise two fingers | **Butterflies.** The energy leaves as a swarm of violet butterflies instead of a blast. |
 | Index and little finger up | **Time Stop.** Sparks hang in the air and the picture holds. Turn that hand like a dial to wind time back, up to four seconds. Relax the hand and time runs on. |
 
 ### Two hands
@@ -80,6 +88,8 @@ The chips at the bottom of the screen always show what you can cast from where y
 - Bolts bounce off a lit shield or the Great Seal. An open portal swallows them.
 - Shatter a shield, stop time, wind back: the sparks fly home and the shield pulls itself together. Let go and it shatters again.
 - Stop time, throw a bolt, let time go: the bolt hangs in the air until then.
+- Throw a bolt at two raised fingers: it bursts into butterflies.
+- Stop time and the butterflies hang in the air. Wind back and they fly home.
 
 Shatter, stop, wind back, step by step:
 
@@ -100,7 +110,7 @@ Shatter, stop, wind back, step by step:
 | D | Tracking overlay: skeleton, pose, finger curl, hand roll, which spell holds each hand, frame rate |
 | C | Cycle the color theme (Amber, Emerald, Arcane, Frost) |
 | F | Fullscreen |
-| 1 2 3 4 5 6 | Demo only: steer a hand with the pointer as palm, point, pinch, fist, horns (index and little finger), cup (palm turned inward) |
+| 1 2 3 4 5 6 7 | Demo only: steer a hand with the pointer as palm, point, pinch, fist, horns (index and little finger), cup (palm turned inward), two fingers |
 | 0, T, Q / E / wheel | Demo only: back to the self-running demo, add the second hand, turn the hand |
 
 The four themes, on the same pulse:
@@ -124,8 +134,9 @@ Every threshold and look constant is in `CFG` at the top of the script. In the b
 - **Light is rendered on its own, then composited.** Effects go to a float buffer with a multi-level bloom. The camera image is exposed down using its own average brightness, so effects hold up in a bright room, and the glow relights dark areas.
 - **Effects ride the hand on filters and springs.** Landmarks pass through a 1-euro filter, poses need a short hold with hysteresis, and hands keep their identity by continuity, with a velocity prediction so a fast throw is not taken for a second hand.
 - **Spells arbitrate.** Two-hand spells claim their hands each frame, so a fist that is folding the mirror or closing a portal does not also charge a blast.
-- **Magic runs on its own clock.** Sparks, shock rings and sigil motion are functions of a clock that the time spell can stop and run backwards, which is why they hang and then retrace their paths. The last four seconds of camera frames are kept in a small texture array for the picture to wind back through.
+- **Magic runs on its own clock.** Sparks, butterflies, shock rings and sigil motion are functions of a clock that the time spell can stop and run backwards, which is why they hang and then retrace their paths. The last four seconds of camera frames are kept in a small texture array for the picture to wind back through.
 - **Each stage has a fallback.** 8-bit targets when float ones are missing, CPU tracking when GPU tracking fails, a second CDN, a held picture when the frame history cannot be allocated, lower resolution on slow machines, and the demo when there is no camera. One failed frame clears the spells and carries on instead of stopping the page.
+- **A spell can be one block.** Butterflies is the pattern for adding an effect without touching the others: one block of the script holds its settings (`CFG.flutter`), shader, buffer and state, and the rest of the page reaches it through three calls, `update`, `draw` and `clear`.
 
 The only external dependency is the hand tracker (`@mediapipe/tasks-vision` 1.2.3, Apache-2.0), loaded on demand. Place `hand_landmarker.task` next to `index.html` to skip the model download.
 
@@ -143,12 +154,13 @@ Tested in headless Chrome with the policy in place: the tracker loads and tracks
 
 ## Status
 
-- Every spell and combo above has been run with a jointed model hand that feeds the same gesture code the camera does, stepped frame by frame in headless Chrome with software rendering. Most are in the self-running demo. The comet throw, a bolt thrown in stopped time, closing a portal with a fist, the whip going back to a tether, and a tether from pinches made with curled fingers were run from scripted scenarios, and the bounce off the Great Seal with a bolt the test put in flight.
+- Every spell and combo above has been run with a jointed model hand that feeds the same gesture code the camera does, stepped frame by frame in headless Chrome with software rendering. Most are in the self-running demo. The comet throw, a bolt thrown in stopped time, closing a portal with a fist, the whip going back to a tether, a tether from pinches made with curled fingers, and butterflies under a time stop were run from scripted scenarios, and the bounce off the Great Seal with a bolt the test put in flight.
 - The real MediaPipe tracker has driven Shield, the Great Seal (fuse, shockwave, shatter) and Time Stop with rewind, against a drawn hand. The drawn hand's fist, pinch, pointing and edge-on poses are not detected reliably.
 - The pinch the tether goes by was tuned on photos of real hands, run through the real tracker: the 2,062 photos of the Sign Language Digits Dataset, and the sample images and two test videos from Google's MediaPipe repositories. None of these are in this repository.
   - A pinch with the other fingers open is now recognized in 97% of its photos (84% passed the old threshold), and one with the other fingers curled in 79% (2% before).
   - Of 1,321 hands doing something else, one was taken for a pinch. No other pose label changed in any photo, and on both videos every frame reads as it did before.
   - With pairs of the pinch photos moved about in front of the tracker, the tether formed for 8 of 8 open-finger pairs (6 of 8 before) and 6 of 8 curled-finger pairs (none before), and for none of 16 pairs of relaxed hands and thumbs-up.
+  - A real fist followed by a real two-finger hand gave Butterflies 6 times out of 6, and followed by an open hand it still gave a Blast, 3 out of 3.
 - The page has been tried with a live webcam, which is where the weak tether showed up. The changes made for it have been checked against those photos and videos only, not yet live, so thresholds may still need tuning. The tracking overlay shows the numbers to tune from; for a pinch they are on the line that starts `grip:`.
 - Frame rate on real hardware has not been measured.
 - No sound yet.

@@ -22,7 +22,7 @@ Network    The effects and the demo need no network. Camera mode downloads the M
 Tune it    Every threshold and look constant lives in CFG. In the console, sigil.CFG is live and
            sigil.casts lists what has been cast.
 Keys       B spellbook, D tracking overlay, C color theme, F fullscreen. In the demo: 1 palm, 2 point,
-           3 pinch, 4 fist, 5 horns, 6 cup, 0 auto, T second hand; Q, E or the wheel turn the hand.
+           3 pinch, 4 fist, 5 horns, 6 cup, 7 two fingers, 0 auto, T second hand; Q, E or the wheel turn the hand.
 Options    ?theme=0..3 starting color, ?scene=0..2 first portal destination, ?delegate=CPU if GPU
            tracking misbehaves, ?ldr forces 8-bit render targets, ?nohist runs without the stored
            camera frames the time spell winds back through, ?bg=bright previews the demo in a
@@ -136,6 +136,7 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card,body.bare #sg-cast,body.
     <button type="button" data-pose="FIST" aria-pressed="false">Fist</button>
     <button type="button" data-pose="HORNS" aria-pressed="false" title="Index and little finger up. Scroll to turn the hand.">Horns</button>
     <button type="button" data-pose="CUP" aria-pressed="false" title="Open hand, palm turned inward">Cup</button>
+    <button type="button" data-pose="TWO" aria-pressed="false" title="Index and middle finger up">V sign</button>
     <button type="button" id="sg-bTwo" aria-pressed="false">Two hands</button>
   </div>
   <div id="sg-hints" aria-label="What you can cast from here"></div>
@@ -151,6 +152,7 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card,body.bare #sg-cast,body.
     <dt>Point, circle twice</dt><dd><b>Portal.</b> A fist held over it closes it.</dd>
     <dt>Point, one fast straight stroke</dt><dd><b>Rift.</b> Cuts the picture open. Across a portal, it cuts the portal shut.</dd>
     <dt>Hold a fist, then open the hand</dt><dd><b>Blast.</b> Open it mid-throw and it flies off as a <b>Bolt</b>.</dd>
+    <dt>Hold a fist, then raise two fingers</dt><dd><b>Butterflies.</b> The energy leaves as a violet swarm.</dd>
     <dt>Index and little finger up</dt><dd><b>Time Stop.</b> Turn that hand like a dial to wind time back. Relax it and time runs on.</dd>
   </dl>
   <h3>Two hands</h3>
@@ -164,6 +166,7 @@ body.bare #sg-top,body.bare #sg-dock,body.bare #sg-card,body.bare #sg-cast,body.
   <ul>
     <li>Bolts bounce off shields and the Great Seal.</li>
     <li>An open portal swallows a bolt.</li>
+    <li>Two raised fingers turn a bolt into butterflies.</li>
     <li>Shatter a shield, stop time, wind back: the shield pulls itself together.</li>
     <li>Stop time, throw a bolt, let time go: the bolt hangs in the air until then.</li>
   </ul>
@@ -223,6 +226,12 @@ const CFG = {
   // rift: stroke length (palm widths) inside the time window, straightness (chord / path), most the direction may swing (rad),
   // pause between cuts, then how the cut opens, holds and heals, and how wide it gapes
   slash:  { minPw: 4.4, winS: .3, straight: .955, maxTurn: .5, coolS: 1.2, openS: .1, holdS: .8, healS: 1, gapPw: .55 },
+  // butterflies: how long two fingers must be up, how long after a fist the energy can still be let go this way, how near
+  // (palm widths) a bolt must pass to be taken, pause between swarms. Then the swarm: how many (weakest, strongest), how long
+  // they live (s), wing size (palm widths), how fast they scatter and rise (pixels a second at a palm 100 px wide), wingbeats
+  // a second, overall brightness, and the colors: hot, body, a second body color some of them lean toward, deep
+  flutter: { armS: .08, memS: .6, reachPw: 3.2, coolS: .5, count: [70, 170], life: [3.4, 6], size: [.17, .34], speed: 640, lift: 95, flap: [5, 9], gain: 1.15,
+             col: [[.88, .74, 1], [.52, .17, 1], [.80, .20, .95], [.27, .04, .62]] },
   fx: {
     maxScale: 1.5, maxPixels: 2.6e6,          // render resolution caps
     exposure: 1.1, bloom: .14, spill: .5,     // glow tone curve, bloom mix, how much glow relights the camera image
@@ -937,6 +946,7 @@ function render(t, tf) {
   if (P.hi >= P.lo) { gl.bindBuffer(gl.ARRAY_BUFFER, P.buf); gl.bufferSubData(gl.ARRAY_BUFFER, P.lo * 48, P.d, P.lo * 12, (P.hi - P.lo + 1) * 12); P.lo = 1e9; P.hi = -1; }
   u = use(PR.spark); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uTime, tf); gl.uniform1f(u.uLive, t); gl.uniform1f(u.uPx, R.s); gl.uniform1f(u.uGain, 5.5 * ENC); gl.uniform3fv(u.uPal, PALS);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, P.max);
+  flutter.draw(hx, hy, t, tf);                             // butterflies
   gl.bindVertexArray(vaoNone);
 
   /* 2. Distortion field: shock rings, rim shimmer, lensing. */
@@ -1286,8 +1296,8 @@ const GEO = {
   splay: [.10, 0, -.10, -.25], flex: [1.45, 1.85, 1.25],
   thumbOpen: [.86, .50, .10], thumbFold: [[.50, .78, .38], [-.45, .55, .70], [-.86, .10, .50]], thumbLen: [.040, .032, .027],
 };
-const POSES = { OPEN: [0, 0, 0, 0, 0], REST: [.3, .38, .44, .5, .52], FIST: [1, 1, 1, 1, 1], POINT: [.9, .02, .96, 1, 1], PINCH: [.5, .46, .2, .16, .12], HORNS: [.8, .02, .96, 1, .04] };
-const DEMO_LEN = 57.5;
+const POSES = { OPEN: [0, 0, 0, 0, 0], REST: [.3, .38, .44, .5, .52], FIST: [1, 1, 1, 1, 1], POINT: [.9, .02, .96, 1, 1], PINCH: [.5, .46, .2, .16, .12], HORNS: [.8, .02, .96, 1, .04], TWO: [.9, .02, .04, 1, 1] };
+const DEMO_LEN = 68;
 // time, palm x and y from the centre, pose, then anything that is not the default: palm width, yaw, pitch, roll.
 // Lengths are in stage units: one unit is the screen height, or less on a narrow screen so the whole act stays in frame.
 const K = (t, x, y, pose, o = {}) => ({ t, x, y, pw: o.pw || .105, yaw: o.yaw || 0, pit: o.pit || 0, rol: o.rol || 0, pose, circ: o.circ });
@@ -1319,7 +1329,10 @@ const KEYS = [[
   // mirror
   K(43.3, .30, -.06, 'REST'), K(43.9, .10, -.02, 'FIST'), K(44.5, .10, -.02, 'FIST'), K(46.5, .50, .14, 'FIST'), K(47.7, .50, .14, 'FIST'), K(48.1, .48, .10, 'REST'),
   // a shield, shattered. The other hand stops time and winds it back
-  K(48.9, .40, -.02, 'OPEN'), K(50.6, .40, -.02, 'FIST'), K(51.05, .40, -.02, 'REST'), K(55.6, .40, -.04, 'REST'), K(57.0, 1.0, -1.3, 'REST'), K(DEMO_LEN, 1.0, -1.3, 'REST'),
+  K(48.9, .40, -.02, 'OPEN'), K(50.6, .40, -.02, 'FIST'), K(51.05, .40, -.02, 'REST'), K(55.6, .40, -.04, 'REST'), K(57.0, 1.0, -1.3, 'REST'), K(57.6, 1.0, -1.3, 'REST'),
+  // butterflies: a charge let go through two raised fingers. The fingers stay up, and take the other hand's bolt as well
+  K(58.6, .30, -.04, 'REST'), K(58.9, .30, -.04, 'FIST'), K(60.5, .30, -.02, 'FIST'), K(60.62, .30, 0, 'TWO'), K(63.4, .34, .05, 'TWO'), K(66.0, .34, .04, 'TWO'),
+  K(66.3, .34, .03, 'REST'), K(66.8, .35, .02, 'REST'), K(67.7, 1.0, -1.3, 'REST'), K(DEMO_LEN, 1.0, -1.3, 'REST'),
 ], [
   K(0, -1.0, -1.3, 'REST'), K(20.0, -1.0, -1.3, 'REST'), K(21.2, -.40, .02, 'REST'), K(21.45, -.40, .02, 'OPEN'),
   K(25.3, -.40, .02, 'OPEN'), K(26.2, -.13, .02, 'OPEN'), K(26.8, -.13, .02, 'OPEN'),
@@ -1330,7 +1343,9 @@ const KEYS = [[
   K(40.0, -.24, -.04, 'OPEN', { yaw: -1.3 }), K(41.6, -.22, -.02, 'OPEN', { yaw: -1.3 }), K(42.2, -.20, 0, 'OPEN', { yaw: -1.3 }), K(42.45, -.06, 0, 'OPEN', { yaw: -1.3 }), K(42.6, -.06, 0, 'REST', { yaw: -1.3 }),
   K(43.3, -.30, -.06, 'REST'), K(43.9, -.10, -.02, 'FIST'), K(44.5, -.10, -.02, 'FIST'), K(46.5, -.50, -.14, 'FIST'), K(47.7, -.50, -.14, 'FIST'), K(48.1, -.50, -.12, 'REST'),
   K(49.6, -.40, 0, 'REST'), K(50.7, -.40, 0, 'HORNS'), K(51.9, -.40, 0, 'HORNS'), K(53.1, -.40, 0, 'HORNS', { rol: -.9 }), K(53.9, -.40, 0, 'HORNS', { rol: -.9 }), K(54.7, -.40, 0, 'HORNS'), K(54.9, -.40, 0, 'REST'),
-  K(55.6, -.44, -.06, 'REST'), K(57.0, -1.0, -1.3, 'REST'), K(DEMO_LEN, -1.0, -1.3, 'REST'),
+  K(55.6, -.44, -.06, 'REST'), K(57.0, -1.0, -1.3, 'REST'), K(61.8, -1.0, -1.3, 'REST'),
+  K(62.7, -.50, -.04, 'REST'), K(63.0, -.50, -.04, 'FIST'), K(64.3, -.52, -.05, 'FIST'), K(64.45, -.40, -.01, 'OPEN'), K(64.65, -.32, .02, 'OPEN'), K(65.0, -.30, .02, 'REST'),
+  K(66.8, -.34, 0, 'REST'), K(67.7, -1.0, -1.3, 'REST'), K(DEMO_LEN, -1.0, -1.3, 'REST'),
 ]];
 // A key with circ sets its own start point, and the end point of the key after it.
 function prepKeys(set) {
@@ -2194,6 +2209,126 @@ function chronoUpdate(t, dt) {
   return .75 * k;
 }
 
+/* ── Butterflies: energy let go as a swarm. A charged fist opened into two raised fingers scatters as violet butterflies
+   instead of a blast, and a bolt that flies near two raised fingers does the same.
+   This block is self-contained: its own settings (CFG.flutter), shader, buffer and state. The rest of the page reaches it
+   through three calls, each marked "butterflies": update() in updateSpells, draw() in render, clear() in clearSpells.
+   Besides those there are only words and the demo: two hint chips, the Spellbook entry, a two-finger pose for the demo
+   hand, and the demo's last act. Take all of that out and the page is as it was. ── */
+const flutter = (() => {
+  const C = CFG.flutter, MAX = 1536, d = new Float32Array(MAX * 12), swarms = [];
+  const arm = [0, 0], cool = [0, 0], mem = [{ c: 0, t: -9 }, { c: 0, t: -9 }];
+  let head = 0, lo = 1e9, hi = -1, pr = null, vao = null, buf = null;
+  // Like a spark, a butterfly keeps no state once it is spawned. Where it is, which way it faces and how its wings stand
+  // are all functions of its age, so the time spell can hang the swarm in the air and wind it back.
+  const VS = HEAD + `
+layout(location=0) in vec2 aCorner; layout(location=1) in vec4 aPV; layout(location=2) in vec4 aTL; layout(location=3) in vec4 aDG;
+uniform float uTime, uLive; uniform vec2 uHalf;
+out vec2 vQ; out float vI, vTint, vSeed;
+vec2 path(float age){
+  float k=aDG.x, s=aTL.w*6.2831853; vec3 h=fract(aTL.w*vec3(17.31,43.73,71.17));
+  vec2 p=aPV.xy+aPV.zw*(1.-exp(-k*age))/k;                                    // thrown out, slowing
+  p.y+=aDG.y*(age-(1.-exp(-1.4*age))/1.4);                                    // then rising
+  float w=(1.-exp(-age*1.1))*aTL.z;                                           // and wandering more as it slows
+  p+=vec2(sin(age*(1.2+1.3*h.x)+s*3.)*2.6+sin(age*(2.7+1.9*h.y)+s*7.)*1.3, cos(age*(1.0+1.1*h.z)+s*5.)*1.7+sin(age*(3.1+1.4*h.x)+s*11.)*.9)*w;
+  return p; }
+void main(){
+  float lv=step(.5,aDG.z), age=mix(uTime,uLive,lv)-aTL.x, life=aTL.y;
+  if(age<0.||age>=life){ gl_Position=vec4(2.,2.,2.,1.); return; }
+  float t=age/life, s=aTL.w*6.2831853; vec3 h=fract(aTL.w*vec3(17.31,43.73,71.17));
+  vec2 pos=path(age), vel=path(age+.04)-path(age-.04);
+  vec2 dir=normalize(mix(vec2(0.,1.), vel/max(length(vel),1e-3), .75)+vec2(0.,1e-4));    // it faces where it flies, leaning upward
+  float ph=age*aDG.w*6.2831853+s*9., glide=smoothstep(.55,.9,.5+.5*sin(age*1.9+s*4.));  // a few beats, then a short glide
+  float open=mix(.5+.5*sin(ph), .86, glide);
+  pos.y+=aTL.z*.22*cos(ph)*(1.-glide);                                         // the body bobs against the beat
+  float size=aTL.z*(1.+.35*h.y*t)*smoothstep(0.,.25,age);                       // it unfolds out of the spark it came from
+  vec2 q=aCorner*1.3, ri=vec2(dir.y,-dir.x);
+  vec2 p=pos+(ri*q.x*mix(.2,1.,open)+dir*q.y)*size;
+  vQ=q; vSeed=aTL.w; vTint=h.z;
+  vI=smoothstep(0.,.12,age)*(1.-smoothstep(.7,1.,t))*(.85+.15*sin(age*23.+s*13.))*(1.+.7*exp(-age*6.));
+  gl_Position=vec4(p/uHalf,0.,1.);
+}`;
+  // One wing pair is drawn and mirrored: a long forewing and a rounder hindwing, lit along the rim, with veins and a pale spot.
+  const FS = HEAD + `
+in vec2 vQ; in float vI, vTint, vSeed; out vec4 o;
+uniform vec3 uHot, uMid, uAlt, uDeep; uniform float uGain;
+float lobe(vec2 p, vec2 c, vec2 r, float a){ p-=c; float cs=cos(a), sn=sin(a); p=vec2(cs*p.x+sn*p.y, cs*p.y-sn*p.x); return (length(p/r)-1.)*min(r.x,r.y); }
+void main(){
+  vec2 p=vec2(abs(vQ.x), vQ.y);
+  float wing=min(lobe(p, vec2(.47,.30), vec2(.52,.30), .62), lobe(p, vec2(.34,-.30), vec2(.34,.27), -.55)), body=lobe(vQ, vec2(0.,-.03), vec2(.05,.40), 0.);
+  float inside=smoothstep(.015,-.05,wing), rim=exp(-wing*wing*700.), near=exp(-dot(p,p)*2.2);
+  float veins=pow(abs(sin(atan(p.y-.02,p.x+.02)*6.5+vSeed*5.)),14.)*inside;
+  vec2 e1=p-vec2(.62,.34), e2=p-vec2(.42,-.36); float spot=exp(-dot(e1,e1)*60.)+exp(-dot(e2,e2)*80.)*.7;
+  vec3 mid=mix(uMid,uAlt,vTint);
+  vec3 col=uDeep*inside*.9+mid*(inside*(.14+.34*near)+rim*.8+veins*.4+exp(-max(wing,0.)*9.)*.08)+uHot*(rim*.16+spot*inside*.45+exp(-body*body*1800.)*.8+inside*near*.06);
+  o=vec4(col*vI*uGain,1.); }`;
+  try {
+    pr = program(VS, FS); vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, d, gl.DYNAMIC_DRAW);
+    for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(1 + i); gl.vertexAttribPointer(1 + i, 4, gl.FLOAT, false, 48, i * 16); gl.vertexAttribDivisor(1 + i, 1); }
+    gl.bindVertexArray(null);
+  } catch (e) { pr = null; console.warn('Butterflies are switched off: ' + e.message); }      // the page carries on without this one spell
+
+  function one(x, y, vx, vy, life, size, drag, lift, hz, lv, delay) {
+    const i = head * 12;
+    d[i] = x; d[i + 1] = y; d[i + 2] = vx; d[i + 3] = vy; d[i + 4] = fxNow(lv) + delay; d[i + 5] = life; d[i + 6] = size; d[i + 7] = Math.random();
+    d[i + 8] = drag; d[i + 9] = lift; d[i + 10] = lv ? 1 : 0; d[i + 11] = hz;
+    if (head < lo) lo = head; if (head > hi) hi = head;
+    if (++head === MAX) head = 0;
+  }
+  // power 0..1. ux, uy, sp: the direction and speed of the energy, if it was moving (a bolt); pal: the color it had
+  function burst(x, y, pw, power, pal, ux = 0, uy = 0, sp = 0) {
+    const lv = P.live || T.flow < .5, sc = pw / 100, n = Math.round(lerp(C.count[0], C.count[1], power) * Math.max(.5, P.q));
+    for (let i = 0; i < n; i++) {
+      const a = rnd(TAU), v = (.2 + .8 * Math.pow(Math.random(), .7)) * C.speed * (.6 + .6 * power) * sc, k = rnd(.12, .5) * sp, r = pw * rnd(0, .3);
+      one(x + Math.cos(a) * r, y + Math.sin(a) * r, Math.cos(a) * v + ux * k, Math.sin(a) * v * .8 + uy * k, rnd(C.life[0], C.life[1]), pw * rnd(C.size[0], C.size[1]),
+        rnd(1.5, 2.6), rnd(.35, 1) * C.lift * sc, rnd(C.flap[0], C.flap[1]), lv, Math.random() * .3);
+    }
+    // the energy lets go in its own color, and what comes out of it is violet
+    for (let i = 0; i < 220 * (.5 + power) * P.q; i++) { const a = rnd(TAU), v = rnd(60, 520) * sc; spark(x, y, Math.cos(a) * v + ux * sp * .2, Math.sin(a) * v + uy * sp * .2, rnd(.2, .55), rnd(1, 2.2), 3, 0, pal, .03); }
+    flash(x, y, pw * (2.2 + 1.6 * power), 2, 1.4 + power, .45); wave(x, y, pw * (4 + 3 * power), .8, .018 + .014 * power, 2, .7);
+    swarms.push({ t0: fxNow(lv), lv }); if (swarms.length > 12) swarms.shift();
+  }
+  function update(t, dt) {
+    if (!pr) return 0;
+    for (const h of hands) {
+      const i = h.id, ch = charges[i], vee = h.active && h.here && !h.claim && h.pose === 'TWO';
+      if (ch.on && ch.c >= CFG.charge.minC) { mem[i].c = ch.c; mem[i].t = t; }            // what this hand was holding, and when
+      else if (h.pose === 'OPEN' || h.fst.every(f => f === 'E')) mem[i].t = -9;           // the hand opened: that charge has gone as a blast
+      arm[i] = vee ? arm[i] + dt : 0;
+      if (!vee || arm[i] < C.armS || t < cool[i]) continue;
+      if (t - mem[i].t < C.memS) {                                                       // a charge, let go through two fingers
+        ch.on = false; ch.c = 0; mem[i].t = -9; cool[i] = t + C.coolS;
+        burst(h.pc[0], h.pc[1], h.pw, .35 + .65 * mem[i].c, App.theme); cast('Butterflies');
+      }
+      for (let j = bolts.length - 1; j >= 0; j--) {                                       // a bolt passing these fingers
+        const b = bolts[j]; if (hyp(b.x - h.ptip[0], b.y - h.ptip[1]) > C.reachPw * h.pw + b.r) continue;
+        const sp = hyp(b.vx, b.vy) || 1;
+        burst(b.x, b.y, h.pw, b.big ? 1 : .6, b.pal, b.vx / sp, b.vy / sp, sp); bolts.splice(j, 1); cast('Butterflies');
+      }
+    }
+    let magic = 0;
+    for (let i = swarms.length - 1; i >= 0; i--) {
+      const age = fxNow(swarms[i].lv) - swarms[i].t0;
+      if (age > C.life[1] + CFG.time.maxS + 1) swarms.splice(i, 1);                       // kept a while after it ends, in case time is wound back
+      else if (age >= 0 && age < C.life[1]) magic = Math.max(magic, .5 * (1 - age / C.life[1]));
+    }
+    return magic;
+  }
+  function draw(hx, hy, t, tf) {
+    if (!pr || !swarms.length) return;
+    gl.bindVertexArray(vao);
+    if (hi >= lo) { gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferSubData(gl.ARRAY_BUFFER, lo * 48, d, lo * 12, (hi - lo + 1) * 12); lo = 1e9; hi = -1; }
+    const u = use(pr); gl.uniform2f(u.uHalf, hx, hy); gl.uniform1f(u.uTime, tf); gl.uniform1f(u.uLive, t); gl.uniform1f(u.uGain, C.gain * ENC);
+    gl.uniform3fv(u.uHot, C.col[0]); gl.uniform3fv(u.uMid, C.col[1]); gl.uniform3fv(u.uAlt, C.col[2]); gl.uniform3fv(u.uDeep, C.col[3]);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, MAX);
+  }
+  function clear() { swarms.length = 0; for (let i = 5; i < d.length; i += 12) d[i] = 0; lo = 0; hi = MAX - 1; for (const i of [0, 1]) { arm[i] = cool[i] = 0; mem[i].t = -9; } }
+  return { update, draw, clear, burst, swarms, ok: !!pr };
+})();
+
 function clearSpells() {
   for (const S of shields) { S.state = 'off'; S.ghost = false; S.cool = 0; }
   for (const ch of charges) { ch.on = false; ch.c = 0; }
@@ -2201,6 +2336,7 @@ function clearSpells() {
   mirror.m[0] = mirror.v[0] = 0; mirror.was = mirror.armed = false; R.mirror[0] = 0;
   chrono.state = 'off'; chrono.k = chrono.off[0] = 0; T.flow = 1; R.tm[0] = R.tw[0] = R.tw[1] = R.tw[2] = R.cutK[0] = R.shake = 0; R.bub.fill(0);
   waves.length = flashes.length = rings.length = zaps.length = 0;
+  flutter.clear();                                         // butterflies
 }
 function updateSpells(t, dt) {
   for (const h of hands) h.claim = '';
@@ -2209,7 +2345,7 @@ function updateSpells(t, dt) {
   // and whip go first of those: a pinch made with the other fingers curled reads as a fist, and must not fold the mirror
   let magic = Math.max(chronoUpdate(t, dt), tetherUpdate(t, dt), whipUpdate(t, dt), mirrorUpdate(t, dt), orbUpdate(t, dt), sealUpdate(t, dt), portalUpdate(t, dt));
   hands.forEach((h, i) => { magic = Math.max(magic, shieldUpdate(shields[i], h, t, dt), chargeUpdate(charges[i], h, t, dt), penUpdate(h, t, dt)); });
-  magic = Math.max(magic, boltsUpdate(t, dt), riftUpdate(t, dt));
+  magic = Math.max(magic, flutter.update(t, dt), boltsUpdate(t, dt), riftUpdate(t, dt));      // butterflies: ahead of the bolts, so one that is taken is not also flown
   stepWaves(); stepFlashes(); stepRings(); stepZaps();
   R.magic += (magic - R.magic) * (1 - Math.exp(-dt * (magic > R.magic ? 5 : 1.6)));
 }
@@ -2261,11 +2397,12 @@ function hints() {
   if (tether.on) return [['Let one hand go', 'Whip'], ['Let both go', 'snap']];
   if (mirror.m[0] > .05) return [['Pull further apart', 'more shards'], ['Open your hands', 'the room returns']];
   if (hands.some(h => h.active && h.here && h.holding && !h.claim)) return [['Pinch with the other hand too', 'Tether']];
-  if (charges.some(c => c.on)) return [['Open your hand', 'Blast'], ['Throw, then open', 'Bolt']];
+  if (charges.some(c => c.on)) return [['Open your hand', 'Blast'], ['Throw, then open', 'Bolt']].concat(flutter.ok ? [['Raise two fingers', 'Butterflies']] : []);
   const up = shields.filter(S => S.state === 'on').length;
   if (up === 2) return [['Bring the shields together', 'Great Seal'], ['Fist', 'shatter']];
   if (up === 1) return [['Push toward the camera', 'Pulse'], ['Fist', 'shatter'], ['Raise the other palm, bring them together', 'Great Seal']];
   if (portal.state === 'open') return [['Fist held over it', 'close'], ['Fast straight stroke across it', 'cut it shut'], ['Throw a bolt at it', 'swallowed']];
+  if (flutter.ok && hands.some(h => h.active && h.here && h.pose === 'TWO')) return [['Circle twice', 'Portal'], ['One fast straight stroke', 'Rift'], ['Throw a bolt at these fingers', 'Butterflies']];
   if (hands.some(h => h.active && h.here && h.pointing)) return [['Circle twice', 'Portal'], ['One fast straight stroke', 'Rift']];
   return [['Open palm', 'Shield'], ['Point and circle', 'Portal'], ['Hold a fist, then open', 'Blast'], ['Palms facing each other', 'Orb'], ['Index and little finger up', 'Time Stop']];
 }
@@ -2348,7 +2485,7 @@ canvas.addEventListener('pointerdown', e => { demo.ptr = { x: e.clientX - R.W / 
 canvas.addEventListener('wheel', e => { if (App.mode !== 'demo' || demo.auto) return; e.preventDefault(); demo.roll = clamp(demo.roll + e.deltaY * .002, -1.6, 1.6); }, { passive: false });
 window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase(), poses = { 1: 'OPEN', 2: 'POINT', 3: 'PINCH', 4: 'FIST', 5: 'HORNS', 6: 'CUP', 0: 'AUTO' }, steer = App.mode === 'demo' && !demo.auto;
+  const k = e.key.toLowerCase(), poses = { 1: 'OPEN', 2: 'POINT', 3: 'PINCH', 4: 'FIST', 5: 'HORNS', 6: 'CUP', 7: 'TWO', 0: 'AUTO' }, steer = App.mode === 'demo' && !demo.auto;
   if (k === 'd') toggleDebug(); else if (k === 'f') fullscreen(); else if (k === 'c') nextTheme(); else if (k === 'b' || (k === 'escape' && App.book)) toggleBook();
   else if (App.mode === 'demo' && poses[k]) { if (!App.started) enterStage(); setDemoPose(poses[k]); }
   else if (App.mode === 'demo' && k === 't') { demo.two = !demo.two; syncUI(); }
@@ -2361,7 +2498,7 @@ resize(); syncUI();
 // Console handle: tweak sigil.CFG live, inspect sigil.hands, read sigil.casts. With ?test the clock is stepped by hand
 // (sigil.run) so frames can be rendered and read back headlessly.
 window.sigil = {
-  CFG, App, R, P, T, hands, shields, seal, charges, bolts, portal, tether, whip, mirror, orb, chrono, rift, duo, casts, hist, demo, tracker, ingest, clearSpells, resetHands,
+  CFG, App, R, P, T, hands, shields, seal, charges, bolts, portal, tether, whip, mirror, orb, chrono, rift, duo, flutter, casts, hist, demo, tracker, ingest, clearSpells, resetHands,
   run(n, dt = 1 / 30) { for (let i = 0; i < n; i++) { T.manual += dt; frame(T.manual); } gl.finish(); return canvas.toDataURL('image/jpeg', .92); },
   paint(dt = 1 / 30) { T.manual += dt; paintDemo(demoStep(T.manual, dt)); return demo.cv.toDataURL('image/jpeg', .92); },
   // scenario tests: swap in another choreography for the demo hands. K builds a key, as in KEYS
